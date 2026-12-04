@@ -1449,7 +1449,6 @@ public final class FastMasaConfigGui extends GuiBase implements IKeybindConfigGu
     }
 
     private void afterQuickMessageChanged() {
-        this.scrollOffset = 0;
         this.refreshVisibleRows();
         this.notifyOwnConfigChanged(false);
     }
@@ -1462,7 +1461,6 @@ public final class FastMasaConfigGui extends GuiBase implements IKeybindConfigGu
     }
 
     private void afterGroupChanged() {
-        this.scrollOffset = 0;
         this.refreshVisibleRows();
         this.notifyOwnConfigChanged(false);
     }
