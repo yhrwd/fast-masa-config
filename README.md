@@ -53,12 +53,12 @@ Requires Fabric Loader, Fabric API, and MaLiLib; Mod Menu is optional. Hold `Rig
 ```bash
 ./gradlew build                              # default target 26.3
 ./gradlew -Ptarget=1.21.6-1.21.8 build       # any target = a versions/ directory name
-./gradlew buildAll                           # build every target sequentially
+./gradlew buildAll                           # build active targets sequentially (excludes 1.21.x)
 ./gradlew build_26.2 build_1.21.5            # or pick targets via build_<name> tasks
 ./gradlew -Ptarget=26.2 runClient            # dev client in run/<target>/
 ```
 
-CI builds the whole matrix on every push to `main`; the matrix is derived automatically from the `versions/` directory listing, so adding or retiring a version target never touches CI. Releases are triggered by `mc<target>-v<version>` tags, which build the jar and publish it to GitHub Releases and Modrinth.
+CI builds active targets on pushes to `main` and pull requests. The matrix excludes 1.21.x unless explicitly requested and is derived automatically from the `versions/` directory listing, so adding or retiring a version target never touches CI. Releases are triggered by `mc<target>-v<version>` tags, which build the jar and publish it to GitHub Releases and Modrinth.
 
 Note: the `1.21.4` target pins a MaLiLib commit that jitpack cannot build. CI builds it from source automatically; for local builds either keep a `malilib-*.jar` in the gitignored `libs/` folder or replicate the Maven Local alias from `.github/actions/build-malilib/action.yml`.
 
@@ -231,9 +231,9 @@ jar 统一输出到 `build/libs/`，文件名自带目标版本号（例如 `fas
 
 `1.21.4` 目标的 MaLiLib 固定在 jitpack 无法构建的上游提交上。CI 会自动从源码构建并发布到 Maven Local；本地构建时要么在 gitignore 的 `libs/` 目录放一个 `malilib-*.jar`，要么按 `.github/actions/build-malilib/action.yml` 里的步骤制作 `~/.m2` 别名。
 
-#### 构建全部目标
+#### 构建日常开发目标
 
-`buildAll` 任务会串行构建 `versions/` 下的全部目标（每个目标一个独立的 Gradle 子进程，含测试）：
+`buildAll` 任务会串行构建 `versions/` 下除 1.21.x 之外的目标（每个目标一个独立的 Gradle 子进程，含测试）：
 
 ```bash
 ./gradlew buildAll
@@ -242,7 +242,7 @@ jar 统一输出到 `build/libs/`，文件名自带目标版本号（例如 `fas
 - 顺序由 `versions/` 目录决定，某个目标失败后停止后续构建。
 - 只想构建其中几个目标时，直接点名对应任务：`./gradlew build_26.2 build_1.21.5`。
 - 可用任务用 `./gradlew tasks --group MultiVersion` 查看。
-- CI 不走 `buildAll`，而是用 `versions/` 目录生成的构建矩阵并行构建，二者等价。
+- 推送和 PR 的 CI 矩阵与 `buildAll` 使用相同范围。1.21.x 仅在本地点名、手动指定 CI 目标或发布对应版本标签时构建和测试。
 
 #### 运行开发客户端
 

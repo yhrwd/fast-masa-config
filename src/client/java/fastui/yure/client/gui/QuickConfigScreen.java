@@ -110,7 +110,7 @@ public final class QuickConfigScreen extends Screen {
     public void extractRenderState(net.minecraft.client.gui.GuiGraphicsExtractor gfx, int mouseX, int mouseY,
             float delta) {
         this.panel.render(fi.dy.masa.malilib.render.GuiContext.fromGuiGraphics(gfx), this.width, this.height, mouseX,
-                mouseY);
+                mouseY, activeFloatingGroupId, activeFloatingMessageGroupId);
         renderResizeFeedback(gfx, mouseX, mouseY);
     }
 
@@ -194,6 +194,10 @@ public final class QuickConfigScreen extends Screen {
     }
 
     public boolean handleMouseClicked(double mouseX, double mouseY, int button) {
+        if (this.activeNumericInputGroupId == null && shouldCloseOnHotkey(button - 100)) {
+            this.onClose();
+            return true;
+        }
         if (this.activeResize != null) {
             return true;
         }
@@ -247,7 +251,10 @@ public final class QuickConfigScreen extends Screen {
                 this.floatingDragOffsetY = y - floating.y();
             }
         } else if (hit.target() == GroupWindowHitTest.Target.ROW) {
-            QuickMessageSender.send(floating.messageAt(hit.itemIndex()));
+            var message = floating.messageAt(hit.itemIndex());
+            if (QuickMessageSender.send(message)) {
+                floating.markSent(message);
+            }
         }
         return true;
     }
@@ -413,7 +420,7 @@ public final class QuickConfigScreen extends Screen {
         int keyCode = event.key();
         int scanCode = TargetCompat.scanCode(event);
         Minecraft mc = Minecraft.getInstance();
-        if (!FastMasaConfigs.Generic.RELEASE_TO_CLOSE.getBooleanValue() && isOpenHotkeyPressedAgain(keyCode)) {
+        if (shouldCloseOnHotkey(keyCode)) {
             this.onClose();
             return true;
         }
@@ -622,8 +629,9 @@ public final class QuickConfigScreen extends Screen {
         return FastMasaInputHandler.getInstance().isOpenHotkeyPhysicallyHeld();
     }
 
-    private boolean isOpenHotkeyPressedAgain(int pressedKeyCode) {
-        return FastMasaInputHandler.getInstance().isOpenHotkeyPressedAgain(pressedKeyCode);
+    private boolean shouldCloseOnHotkey(int pressedKeyCode) {
+        return !FastMasaConfigs.Generic.RELEASE_TO_CLOSE.getBooleanValue()
+                && FastMasaInputHandler.getInstance().isOpenHotkeyPressedAgain(pressedKeyCode);
     }
 
     private static Set<Integer> getHeldOpenHotkeyCodes() {

@@ -27,14 +27,14 @@
 - Another version target: prefix any task with `-Ptarget=<target>`, e.g. `./gradlew -Ptarget=1.21.6-1.21.8 build`; valid targets are the directory names under `versions/` (no flag = `26.3`). Dev clients run in `run/<target>/`; jars accumulate in `build/libs/` with the target version in the filename.
 - Focused test: `./gradlew test --tests fully.qualified.TestClass`.
 - Client compilation: `./gradlew compileClientJava`.
-- Build every target locally: `./gradlew buildAll` (sequential wrapper child builds; a failing target aborts the rest), or cherry-pick with `./gradlew build_26.2 build_1.21.5`. Task list: `./gradlew tasks --group MultiVersion`. Jars accumulate in `build/libs/` (filenames embed the target version, so nothing clobbers). CI uses its parallel matrix over the same `versions/` listing instead of `buildAll`.
+- Build active targets locally (skip 1.21.x unless explicitly requested): `./gradlew buildAll` (sequential wrapper child builds; a failing target aborts the rest), or cherry-pick with `./gradlew build_26.2 build_1.21.5`. Task list: `./gradlew tasks --group MultiVersion`. Jars accumulate in `build/libs/` (filenames embed the target version, so nothing clobbers). CI uses its parallel matrix over the same `versions/` listing instead of `buildAll`.
 - CI-equivalent verification: `./gradlew build --no-daemon`.
 - Release tags are `mc*-v*` only (e.g. `mc1.21.6-1.21.8-v5.4.0`); they trigger the `release` workflow, which reuses the Build workflow and publishes the jar to GitHub Releases and Modrinth. Plain `v*` tags trigger nothing.
 - Building the `1.21.4` target needs the MaLiLib alias `com.github.sakura-ryoko:malilib:<commit>` (jitpack cannot build that commit): locally keep a `malilib-*.jar` in the gitignored `libs/`, or replicate the Maven Local alias from `.github/actions/build-malilib/action.yml`.
 
 ## CI
 
-- `.github/workflows/build.yml` derives its build matrix from the `versions/` directory listing (a `targets` job emits the JSON matrix); adding or retiring a version target never requires CI edits. It also accepts a single-target input via `workflow_dispatch` (manual) and `workflow_call` (used by the release workflow). Artifacts exclude `-sources`/`-dev` jars.
+- `.github/workflows/build.yml` derives its build matrix from the `versions/` directory listing (a `targets` job emits the JSON matrix); adding or retiring a version target never requires CI edits. Default builds exclude 1.21.x. It also accepts a single-target input via `workflow_dispatch` (manual) and `workflow_call` (used by the release workflow). Artifacts exclude `-sources`/`-dev` jars.
 - `.github/workflows/release.yml` triggers on `mc*-v*` tags: it resolves the target from the tag, delegates the jar build to the Build workflow via `workflow_call`, then publishes the downloaded artifact to GitHub Releases and Modrinth. Tag notes (annotated tag messages) become the release notes/changelog.
 - `.github/actions/build-malilib` builds the MaLiLib commit pinned in `versions/1.21.4/gradle.properties` from source, publishes it to Maven Local as `com.github.sakura-ryoko:malilib:<commit>`, and caches the alias by commit (cache hits skip the source build). Bump 1.21.4 MaLiLib by changing only `malilib_version` there.
 

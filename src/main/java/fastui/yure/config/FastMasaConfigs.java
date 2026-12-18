@@ -36,6 +36,8 @@ public final class FastMasaConfigs {
                                 "Adjusts the opacity of the floating menu background.", "Floating Menu Opacity").apply(GENERIC_KEY);
                 public static final ConfigColor FLOATING_ACCENT = new ConfigColor("floatingAccent", "#FF488796",
                                 "Customize the floating menu accent color.", "Floating Menu Theme Color").apply(GENERIC_KEY);
+                public static final ConfigBoolean PANEL_ANIMATIONS = new ConfigBoolean("panelAnimations", true,
+                                "Animate panel transitions and controls.", "Interface animations").apply(GENERIC_KEY);
                 public static final ConfigBoolean BLOCK_BREAK_INDICATOR = new ConfigBoolean("blockBreakIndicator", true,
                                 "Replaces the vanilla block break overlay with a dynamic outline.", "Replace Block Break Animation").apply(GENERIC_KEY);
                 public static final ConfigBoolean BLOCK_BREAK_LINES = new ConfigBoolean("blockBreakLines", true,
@@ -66,6 +68,7 @@ public final class FastMasaConfigs {
                                         CLOSE_ON_INVENTORY_KEY,
                                         FLOATING_BACKGROUND_ALPHA,
                                         FLOATING_ACCENT,
+                                        PANEL_ANIMATIONS,
                                         BLOCK_BREAK_INDICATOR,
                                         BLOCK_BREAK_LINES,
                                         BLOCK_BREAK_SIDES,
@@ -82,7 +85,7 @@ public final class FastMasaConfigs {
                 public static final ImmutableList<IConfigBase> PERSISTED_OPTIONS = ImmutableList.copyOf(OPTION_ARRAY);
                 public static final ImmutableList<IConfigBase> OPTIONS = ImmutableList.of(
                                 OPEN_QUICK_CONFIG, RELEASE_TO_CLOSE, CLOSE_ON_INVENTORY_KEY, FLOATING_BACKGROUND_ALPHA,
-                                FLOATING_ACCENT);
+                                FLOATING_ACCENT, PANEL_ANIMATIONS);
 
                 public static final List<IHotkey> HOTKEY_LIST = List.of(OPEN_QUICK_CONFIG);
 

@@ -47,6 +47,14 @@ class QuickConfigGroupGeometryTest {
     }
 
     @Test
+    void legacyOwnGroupUsesTheSameIndexKeyAsNewEntries() {
+        GroupItem legacy = new GroupItem("fast-masa-config", "QuickPanel", "blockBreakLines", false);
+        var order = AllConfigsPage.buildGroupItemOrder(List.of(legacy));
+        assertEquals(0, order.get(new ConfigIndexService.Target("fast-masa-config", "Generic", "blockBreakLines")));
+        assertEquals("QuickPanel", new GroupItem("other", "QuickPanel", "option", false).groupId());
+    }
+
+    @Test
     void pageModelsKeepSearchMatchingCaseInsensitive() {
         QuickMessageStore.clear();
         try {

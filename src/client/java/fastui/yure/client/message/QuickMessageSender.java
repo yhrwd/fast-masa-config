@@ -2,8 +2,10 @@ package fastui.yure.client.message;
 
 import fastui.yure.config.QuickMessage;
 import fastui.yure.config.QuickMessageTemplate;
+import net.minecraft.SharedConstants;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientPacketListener;
+import net.minecraft.network.chat.Component;
 
 /** 统一处理快捷消息的聊天与指令发送。 */
 public final class QuickMessageSender {
@@ -21,19 +23,31 @@ public final class QuickMessageSender {
             return false;
         }
         content = QuickMessageTemplate.resolve(content, context(client));
-        if (content.isBlank()) {
+        boolean command = isCommand(content);
+        String payload = command ? content.substring(1) : content;
+        if (payload.isBlank()) {
             return false;
         }
-        if (isCommand(content)) {
-            String command = content.substring(1);
-            if (command.isBlank()) {
-                return false;
-            }
-            connection.sendCommand(command);
+        int limit = lengthLimit(content);
+        if (content.length() > limit) {
+            client.player.sendSystemMessage(Component.translatable("fast-masa-config.gui.quick_messages.too_long", limit));
+            return false;
+        }
+        if (command) {
+            connection.sendCommand(payload);
         } else {
             connection.sendChat(content);
         }
         return true;
+    }
+
+    public static int lengthLimit(String content) {
+        return isCommand(content) ? SharedConstants.MAX_USER_INPUT_COMMAND_LENGTH : SharedConstants.MAX_CHAT_LENGTH;
+    }
+
+    public static String preview(String content) {
+        Minecraft client = Minecraft.getInstance();
+        return client.player == null || client.level == null ? content : QuickMessageTemplate.resolve(content, context(client));
     }
 
     public static boolean isCommand(String content) {

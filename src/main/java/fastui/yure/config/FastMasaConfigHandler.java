@@ -17,6 +17,7 @@ import java.util.List;
 import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.Predicate;
 
 public final class FastMasaConfigHandler implements IConfigHandler {
     private static final String CONFIG_FILE_NAME = FastMasaConfig.MOD_ID + ".json";
@@ -44,7 +45,7 @@ public final class FastMasaConfigHandler implements IConfigHandler {
         loadFromDirectory(dir, parseFile, FastMasaConfigHandler::applyConfigRoot);
     }
 
-    static void loadFromDirectory(Path dir, Function<Path, JsonElement> parseFile, Consumer<JsonObject> applyRoot) {
+    static void loadFromDirectory(Path dir, Function<Path, JsonElement> parseFile, Predicate<JsonObject> applyRoot) {
         ConfigGroupStore.clear();
         ShortcutConfigStore.clear();
         QuickMessageStore.clear();
@@ -63,8 +64,9 @@ public final class FastMasaConfigHandler implements IConfigHandler {
                 }
                 JsonObject root = element.getAsJsonObject();
                 validateRoot(root);
-                applyRoot.accept(root);
-                protectUnparsedFile = false;
+                boolean complete = applyRoot.test(root);
+                // 部分条目被跳过时，先保留完整原件。备份失败则继续禁止覆盖。
+                protectUnparsedFile = !complete && !backUpBrokenConfig(configFile);
             }
         } catch (RuntimeException e) {
             FastMasaConfig.LOGGER.error("无法加载配置，已禁止覆盖: {}", configFile.toAbsolutePath(), e);
@@ -87,25 +89,28 @@ public final class FastMasaConfigHandler implements IConfigHandler {
         }
     }
 
-    static void applyConfigRoot(JsonObject root) {
+    static boolean applyConfigRoot(JsonObject root) {
         ConfigUtils.readConfigBase(root, "Generic", FastMasaConfigs.Generic.PERSISTED_OPTIONS);
         ConfigUtils.readConfigBase(root, "Tools", FastMasaConfigs.Tools.OPTIONS);
 
-        loadShortcuts(root);
-        loadGroups(root, ShortcutConfigStore.getEntries());
-        loadQuickMessageGroups(root);
+        boolean shortcuts = loadShortcuts(root);
+        boolean groups = loadGroups(root, ShortcutConfigStore.getEntries());
+        boolean messages = loadQuickMessageGroups(root);
+        return shortcuts && groups && messages;
     }
 
     /** 把无法解析的配置文件复制为带时间戳的备份，给用户留一条手工恢复的路。 */
-    static void backUpBrokenConfig(Path configFile) {
+    static boolean backUpBrokenConfig(Path configFile) {
         String timestamp = LocalDateTime.now().format(BROKEN_TIMESTAMP);
         Path backup = configFile.resolveSibling(CONFIG_FILE_NAME + ".broken-" + timestamp + "-" + UUID.randomUUID() + ".json");
 
         try {
             Files.copy(configFile, backup);
-            FastMasaConfig.LOGGER.error("已将无法解析的配置文件备份到 {}", backup.toAbsolutePath());
+            FastMasaConfig.LOGGER.warn("配置文件含有无法加载的数据，原件已备份到 {}", backup.toAbsolutePath());
+            return true;
         } catch (IOException | RuntimeException e) {
             FastMasaConfig.LOGGER.error("备份无法解析的配置文件失败: {}", configFile.toAbsolutePath(), e);
+            return false;
         }
     }
 
@@ -157,23 +162,26 @@ public final class FastMasaConfigHandler implements IConfigHandler {
         return root;
     }
 
-    static void loadQuickMessageGroups(JsonObject root) {
+    static boolean loadQuickMessageGroups(JsonObject root) {
         JsonElement groups = root == null ? null : root.get("QuickMessageGroups");
-        QuickMessageStore.fromJson(groups != null && groups.isJsonArray() ? groups.getAsJsonArray() : null);
+        return QuickMessageStore.fromJson(groups != null && groups.isJsonArray() ? groups.getAsJsonArray() : null);
     }
 
-    static void loadShortcuts(JsonObject root) {
+    static boolean loadShortcuts(JsonObject root) {
         ShortcutConfigStore.clear();
         JsonElement shortcuts = root == null ? null : root.get("Shortcuts");
         if (shortcuts != null && shortcuts.isJsonArray()) {
             ShortcutConfigStore.fromJson(shortcuts.getAsJsonArray());
+            return ShortcutConfigStore.getEntries().size() == shortcuts.getAsJsonArray().size();
         }
+        return true;
     }
 
-    static void loadGroups(JsonObject root, List<ShortcutEntry> shortcuts) {
+    static boolean loadGroups(JsonObject root, List<ShortcutEntry> shortcuts) {
         JsonElement groups = root == null ? null : root.get("Groups");
+        boolean complete = true;
         if (groups != null && groups.isJsonArray()) {
-            ConfigGroupStore.fromJson(groups.getAsJsonArray());
+            complete = ConfigGroupStore.fromJson(groups.getAsJsonArray());
         }
 
         // An explicitly empty Groups array is authoritative, even if legacy Shortcuts remain.
@@ -181,5 +189,6 @@ public final class FastMasaConfigHandler implements IConfigHandler {
                 || (groups.getAsJsonArray().size() > 0 && ConfigGroupStore.getGroups().isEmpty())) {
             ConfigGroupStore.migrateShortcutsIfEmpty(shortcuts);
         }
+        return complete;
     }
 }

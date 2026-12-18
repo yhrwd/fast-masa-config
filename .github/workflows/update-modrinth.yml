@@ -1,0 +1,57 @@
+name: Update Modrinth page
+
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+concurrency: modrinth-page
+
+jobs:
+  update:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Update project description and gallery
+        env:
+          MODRINTH_TOKEN: ${{ secrets.MODRINTH_TOKEN }}
+        shell: python
+        run: |
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+          from urllib.parse import urlencode
+          from urllib.request import Request, urlopen
+
+          project = "https://api.modrinth.com/v2/project/4Qx0KEY6"
+          headers = {"Authorization": os.environ["MODRINTH_TOKEN"], "User-Agent": "yhrwd/fast-masa-config"}
+          page = {
+              "description": "Press Right Shift to toggle MaLiLib settings, adjust sliders and share coordinates from one floating panel.",
+              "body": Path("MODRINTH.md").read_text().strip(),
+          }
+          images = [
+              ("panel", "Floating controls for Litematica and quick messages"),
+              ("options", "Search settings and build your own groups"),
+              ("messages", "Preview coordinates before sending"),
+          ]
+          with urlopen(Request(project, headers=headers), timeout=30) as response:
+              gallery = json.load(response)["gallery"]
+          for index, (name, title) in enumerate(images):
+              data = Path(f".github/gallery/{name}.png").read_bytes()
+              digest = hashlib.sha1(data).hexdigest()
+              if any(digest in image["url"] for image in gallery):
+                  continue
+              query = urlencode({"ext": "png", "title": title, "featured": str(index == 0).lower(),
+                                 "ordering": index - len(images)})
+              request = Request(f"{project}/gallery?{query}", data=data,
+                                headers={**headers, "Content-Type": "image/png"}, method="POST")
+              with urlopen(request, timeout=60) as response:
+                  print(name, response.status)
+          request = Request(project, data=json.dumps(page).encode(), method="PATCH",
+                            headers={**headers, "Content-Type": "application/json"})
+          with urlopen(request, timeout=30) as response:
+              print("Project page", response.status)

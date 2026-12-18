@@ -219,11 +219,13 @@ public final class QuickMessageStore {
         return groups;
     }
 
-    public static void fromJson(JsonArray groups) {
+    /** Returns false if any group or nested entry could not be retained. */
+    public static boolean fromJson(JsonArray groups) {
         clear();
         if (groups == null) {
-            return;
+            return true;
         }
+        boolean complete = true;
         for (JsonElement element : groups) {
             if (!element.isJsonObject()) {
                 continue;
@@ -259,10 +261,14 @@ public final class QuickMessageStore {
                         // 保留同组中的其它有效消息。
                     }
                 }
+                complete &= group.messages().size() == messages.getAsJsonArray().size();
+            } else if (messages != null) {
+                complete = false;
             }
         }
         revision++;
         contentRevision++;
+        return complete && GROUPS.size() == groups.size();
     }
 
     private static int indexOf(String id) {

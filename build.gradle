@@ -261,10 +261,10 @@ allTargets.each { t ->
     }
 }
 
-// Serial all-version build task; a failing target aborts the remaining ones
-// 串行构建全部版本任务；某个目标失败后停止后续构建
+// Legacy 1.21.x targets are still available via build_<target> and -Ptarget.
+def developmentTargets = allTargets.findAll { !it.startsWith("1.21") }
 tasks.register("buildAll") {
     group = "MultiVersion"
-    description = "Build all Minecraft targets sequentially | 串行构建所有MC版本"
-    dependsOn allTargets.collect { "build_$it" }
+    description = "Build active targets sequentially | 串行构建日常开发目标"
+    dependsOn developmentTargets.collect { "build_$it" }
 }

@@ -9,21 +9,21 @@ final class FastMasaMenuPalette {
     static final int SCREEN_HEADER = 0xEE1E1E1E;
     static final int SURFACE = 0xFF1C1C22;
     static final int SURFACE_TRANSLUCENT = 0xC8141414;
-    static final int ROW = 0xFF282828;
-    static final int ROW_HOVER = 0xFF2E2E2E;
+    static final int ROW = 0xFF20242B;
+    static final int ROW_HOVER = 0xFF303740;
     static final int ROW_HOVER_TRANSLUCENT = 0xC8323232;
     static final int BORDER = 0xFF141414;
     static final int BORDER_HOVER = 0xFF202020;
-    static final int NEUTRAL = 0xFF4B4850;
-    static final int TRACK = 0xFF323232;
+    static final int NEUTRAL = 0xFF495260;
+    static final int TRACK = 0xFF363D47;
     static final int MODULE_BACKGROUND = 0xFF363636;
-    static final int WINDOW_BACKGROUND = 0xFF1E1E1E;
+    static final int WINDOW_BACKGROUND = 0xFF171A1F;
     static final int SLIDER_LEFT = 0xFF6423AA;
-    static final int SLIDER_RIGHT = 0xFF323232;
+    static final int SLIDER_RIGHT = 0xFF363D47;
     static final int ACTION_ADD = 0xFF3B2861;
     static final int ACTION_REMOVE = 0xFF7A313B;
-    static final int SYSTEM_ROW = 0xFF323232;
-    static final int UNAVAILABLE_TEXT = 0xFF7F6C75;
+    static final int SYSTEM_ROW = 0xFF363D47;
+    static final int UNAVAILABLE_TEXT = 0xFFB49DA6;
     static final int UNAVAILABLE_MUTED = 0xFF6F5B64;
     static final int CONTROL_DARK = 0xFF303030;
     static final int SCROLLBAR = 0x552C2C2C;
@@ -35,8 +35,8 @@ final class FastMasaMenuPalette {
     static final int KEYBIND_MODIFIED = 0xFFFFBB33;
     static final int KEYBIND_DEFAULT = 0xFFFFFFFF;
     static final int BLACK = 0xFF000000;
-    static final int TEXT = 0xFFF1EFF5;
-    static final int MUTED = 0xFFB9B4C2;
+    static final int TEXT = 0xFFF0F3F6;
+    static final int MUTED = 0xFFB0BAC6;
 
     private FastMasaMenuPalette() {
     }

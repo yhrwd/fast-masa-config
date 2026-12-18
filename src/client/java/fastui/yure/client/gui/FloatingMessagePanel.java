@@ -1,6 +1,5 @@
 package fastui.yure.client.gui;
 
-import fastui.yure.config.FastMasaConfigs;
 import fastui.yure.config.QuickMessage;
 import fastui.yure.config.QuickMessageGroup;
 import fastui.yure.config.QuickMessageStore;
@@ -14,18 +13,19 @@ import java.util.List;
 public final class FloatingMessagePanel {
     private static final int ROW_HEIGHT = 15;
     private static final int ROW_PADDING = 5;
-    private static final int MIN_CONTENT_WIDTH = 56;
-    private static final int MAX_CONTENT_WIDTH = 92;
+    private static final int MIN_CONTENT_WIDTH = 96;
+    private static final int MAX_CONTENT_WIDTH = 158;
     private static final int[] EMPTY_ROW_HEIGHTS = new int[0];
 
     private final Font font;
     private final String groupId;
+    private final WindowVisuals visuals = new WindowVisuals();
+    private GroupWindowLayout fullLayout;
     private GroupWindowLayout layout;
     private long contentRevision = -1;
     private int contentWidth;
     private int[] rowHeights = EMPTY_ROW_HEIGHTS;
     private List<String> renderedNames = List.of();
-    private String renderedTitle = "";
     private long textRevision = -1;
     private int textWidth = -1;
     private boolean textCollapsed;
@@ -36,6 +36,13 @@ public final class FloatingMessagePanel {
     private int layoutContentWidth = -1;
     private boolean layoutCollapsed;
     private int scrollOffset;
+    private String sentId;
+    private long sentUntil;
+
+    void markSent(QuickMessage message) {
+        sentId = message.id();
+        sentUntil = HoloPanelVisuals.now() + 850;
+    }
 
     public FloatingMessagePanel(Font font, String groupId) {
         this.font = font;
@@ -108,44 +115,26 @@ public final class FloatingMessagePanel {
                 position[0] != this.layout.x() || position[1] != this.layout.y()).orElse(false);
     }
 
-    public void render(GuiContext context, int screenWidth, int screenHeight, int mouseX, int mouseY) {
+    public void render(GuiContext context, int screenWidth, int screenHeight, int mouseX, int mouseY,
+            boolean focused, boolean dragging) {
         QuickMessageGroup group = QuickMessageStore.get(this.groupId).orElse(null);
         if (group == null) {
             this.layout = null;
             return;
         }
         this.refreshContent(group);
+        this.visuals.update(group.collapsed());
         this.refreshLayout(group, screenWidth, screenHeight);
+        this.layout = visuals.visibleLayout(fullLayout);
         this.refreshText(group);
         this.scrollOffset = this.layout.clampScrollOffset(this.scrollOffset);
         if (this.layout.width() <= 0 || this.layout.height() <= 0) {
             return;
         }
 
-        int alpha = FastMasaConfigs.Generic.FLOATING_BACKGROUND_ALPHA.getIntegerValue();
-        int headerControlsWidth = this.font.width("+") + ROW_PADDING * 2;
-        RenderUtils.drawRect(context, this.layout.x(), this.layout.y() + this.layout.headerHeight(), this.layout.width(),
-                Math.max(0, this.layout.height() - this.layout.headerHeight()),
-                HoloPanelVisuals.withAlpha(FastMasaMenuPalette.WINDOW_BACKGROUND, alpha));
-        RenderUtils.drawRect(context, this.layout.x(), this.layout.y(), this.layout.width(), this.layout.headerHeight(),
-                HoloPanelVisuals.withAlpha(FastMasaMenuPalette.accent(), alpha));
-        HoloPanelVisuals.drawBorder(context, this.layout.x(), this.layout.y(), this.layout.width(), this.layout.height(),
-                HoloPanelVisuals.withAlpha(FastMasaMenuPalette.NEUTRAL, alpha));
-        if (this.layout.headerHeight() >= 16 && this.layout.width() > headerControlsWidth + ROW_PADDING * 2) {
-            context.drawString(this.font, this.renderedTitle, this.layout.x() + ROW_PADDING,
-                    FloatingTextLayout.centeredTextY(this.layout.y(), this.layout.headerHeight(), this.font.lineHeight),
-                    FastMasaMenuPalette.TEXT, false);
-        }
-        String control = group.collapsed() ? "+" : "-";
-        if (this.layout.headerHeight() >= 16 && this.layout.width() >= 20) {
-            int controlX = this.layout.x() + this.layout.width() - headerControlsWidth + ROW_PADDING;
-            context.drawString(this.font, control,
-                    FloatingTextLayout.centeredTextX(controlX, headerControlsWidth - ROW_PADDING * 2,
-                            this.font.width(control)),
-                    FloatingTextLayout.centeredTextY(this.layout.y(), this.layout.headerHeight(), this.font.lineHeight),
-                    FastMasaMenuPalette.TEXT, false);
-        }
-        if (group.collapsed()) {
+        visuals.drawFrame(context, font, layout, group.name(), focused, dragging);
+        visuals.hover(hitTest(mouseX, mouseY).itemIndex());
+        if (visuals.collapsed()) {
             return;
         }
 
@@ -155,31 +144,22 @@ public final class FloatingMessagePanel {
                 continue;
             }
             int y = row.y() - this.scrollOffset;
-            boolean hovered = GuiHitTest.isInside(mouseX, mouseY, row.x(), y, row.width(), row.height());
             QuickMessage message = messages.get(row.itemIndex());
-            int color = hovered ? FastMasaMenuPalette.ROW_HOVER : FastMasaMenuPalette.ROW;
-            RenderUtils.drawRect(context, row.x(), y, row.width(), row.height(), HoloPanelVisuals.withAlpha(color, alpha));
-            RenderUtils.drawRect(context, row.x(), y, 2, row.height(), message.isCommand()
-                    ? FastMasaMenuPalette.accent() : FastMasaMenuPalette.NEUTRAL);
+            RenderUtils.drawRect(context, row.x(), y, row.width(), row.height(),
+                    visuals.rowBackground(row.itemIndex(), FastMasaMenuPalette.ROW));
+            if (message.id().equals(sentId) && HoloPanelVisuals.now() < sentUntil) {
+                HoloPanelVisuals.check(context, row.x() + 9, y + 7, FastMasaMenuPalette.accent());
+            } else {
+                HoloPanelVisuals.messageIcon(context, row.x() + ROW_PADDING, y + 4, message.isCommand(),
+                        message.isCommand() ? FastMasaMenuPalette.accent() : FastMasaMenuPalette.MUTED);
+            }
             context.drawString(this.font, this.renderedNames.get(row.itemIndex()),
-                    row.x() + ROW_PADDING,
+                    row.x() + ROW_PADDING + 14,
                     FloatingTextLayout.centeredTextY(y, row.height(), this.font.lineHeight), FastMasaMenuPalette.TEXT,
                     false);
         }
 
-        if (this.layout.maxScrollOffset() > 0) {
-            int trackY = this.layout.y() + this.layout.headerHeight();
-            int trackHeight = this.layout.height() - this.layout.headerHeight();
-            int thumbHeight = Math.max(12,
-                    trackHeight * this.layout.height() / Math.max(trackHeight, this.layout.contentHeight()));
-            int travel = Math.max(1, trackHeight - thumbHeight);
-            int thumbY = trackY + (int) Math.round(
-                    travel * (this.scrollOffset / (double) this.layout.maxScrollOffset()));
-            RenderUtils.drawRect(context, this.layout.x() + this.layout.width() - 4, trackY, 2, trackHeight,
-                    0x661A1A1D);
-            RenderUtils.drawRect(context, this.layout.x() + this.layout.width() - 4, thumbY, 2, thumbHeight,
-                    FastMasaMenuPalette.accent());
-        }
+        visuals.drawScrollbar(context, layout, scrollOffset);
     }
 
     public GroupWindowHitTest.Result hitTest(int mouseX, int mouseY) {
@@ -209,9 +189,9 @@ public final class FloatingMessagePanel {
         }
         this.rowHeights = new int[group.messages().size()];
         java.util.Arrays.fill(this.rowHeights, ROW_HEIGHT);
-        int width = this.font.width(group.name()) + 22;
+        int width = this.font.width(group.name()) + 34;
         for (QuickMessage message : group.messages()) {
-            width = Math.max(width, this.font.width(message.displayName()) + ROW_PADDING * 2);
+            width = Math.max(width, this.font.width(message.displayName()) + ROW_PADDING * 2 + 15);
         }
         this.contentWidth = Math.max(MIN_CONTENT_WIDTH, Math.min(MAX_CONTENT_WIDTH, width));
         this.contentRevision = QuickMessageStore.contentRevision();
@@ -225,34 +205,33 @@ public final class FloatingMessagePanel {
                 : this.contentWidth;
         if (this.layout != null && this.layoutScreenWidth == screenWidth && this.layoutScreenHeight == screenHeight
                 && this.layoutRequestedX == group.x() && this.layoutRequestedY == group.y()
-                && this.layoutCollapsed == group.collapsed() && this.layoutContentWidth == effectiveContentWidth) {
+                && this.layoutCollapsed == visuals.collapsed() && this.layoutContentWidth == effectiveContentWidth) {
             return;
         }
-        this.layout = GroupWindowLayout.calculate(screenWidth, screenHeight, group.x(), group.y(), group.collapsed(),
-                group.collapsed() ? EMPTY_ROW_HEIGHTS : this.rowHeights, effectiveContentWidth);
+        this.fullLayout = GroupWindowLayout.calculate(screenWidth, screenHeight, group.x(), group.y(), visuals.collapsed(),
+                visuals.collapsed() ? EMPTY_ROW_HEIGHTS : this.rowHeights, effectiveContentWidth);
+        this.layout = fullLayout;
         this.layoutScreenWidth = screenWidth;
         this.layoutScreenHeight = screenHeight;
         this.layoutRequestedX = group.x();
         this.layoutRequestedY = group.y();
-        this.layoutCollapsed = group.collapsed();
+        this.layoutCollapsed = visuals.collapsed();
         this.layoutContentWidth = effectiveContentWidth;
     }
 
     private void refreshText(QuickMessageGroup group) {
         int width = this.layout == null ? 0 : this.layout.width();
-        boolean collapsed = group.collapsed();
+        boolean collapsed = visuals.collapsed();
         if (this.textRevision == this.contentRevision && this.textWidth == width && this.textCollapsed == collapsed) {
             return;
         }
-        int headerControlsWidth = this.font.width("+") + ROW_PADDING * 2;
-        this.renderedTitle = fitText(group.name(), width - headerControlsWidth - ROW_PADDING * 2);
         if (collapsed || this.layout == null) {
             this.renderedNames = List.of();
         } else {
             List<String> names = new java.util.ArrayList<>(group.messages().size());
             for (int index = 0; index < group.messages().size(); index++) {
                 GroupWindowLayout.Row row = this.layout.rows().get(index);
-                names.add(fitText(group.messages().get(index).displayName(), row.width() - ROW_PADDING * 2));
+                names.add(fitText(group.messages().get(index).displayName(), row.width() - ROW_PADDING * 2 - 15));
             }
             this.renderedNames = List.copyOf(names);
         }

@@ -1,5 +1,17 @@
 # Changelog / 更新日志
 
+## 5.5.0 — 2026-12-18
+
+Minecraft 26.1.2 / 26.2 / 26.3
+
+- Search and group MaLiLib settings in the new sidebar. Use compact sliders and switches with optional animations.
+- Preview quick messages with live coordinates and a character count.
+- Fix missed settings during scans and improve reliability when saving groups.
+
+- 新增分组侧栏和搜索高亮，浮窗开关与滑条更紧凑，动画可关闭。
+- 快捷消息支持实时预览坐标和字数提示。
+- 修复部分配置漏扫和分组保存问题。
+
 ## 5.4.0 — 2026-10-31
 
 Available for Minecraft 26.1.2, 26.2, and 26.3.

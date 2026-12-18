@@ -23,6 +23,7 @@ import java.util.function.Predicate;
 /** 只维护可见分组的浮动窗口和它们的绘制层级。 */
 public final class QuickConfigPanel {
     private final Font font;
+    private final HoverTip tip = new HoverTip();
     private final Map<String, FloatingGroupPanel> floatingPanels = new HashMap<>();
     private final Map<String, FloatingMessagePanel> floatingMessagePanels = new HashMap<>();
     private final List<WindowEntry> floatingOrder = new ArrayList<>();
@@ -39,16 +40,39 @@ public final class QuickConfigPanel {
         this.font = client.font;
     }
 
-    public void render(GuiContext context, int screenWidth, int screenHeight, int mouseX, int mouseY) {
+    public void render(GuiContext context, int screenWidth, int screenHeight, int mouseX, int mouseY,
+            String draggedGroup, String draggedMessage) {
         this.syncFloatingPanels();
         this.syncFloatingMessagePanels();
-        for (FloatingWindow window : this.visibleWindows) {
-            if (window instanceof MessageWindow messageWindow) {
-                messageWindow.panel().render(context, screenWidth, screenHeight, mouseX, mouseY);
-            } else if (window instanceof ConfigWindow configWindow) {
-                configWindow.panel().render(context, screenWidth, screenHeight, mouseX, mouseY,
-                        this.configIndexByTarget);
+        FloatingWindow hovered = null;
+        for (FloatingWindow window : visibleWindows.reversed()) {
+            boolean inside = window instanceof MessageWindow message ? message.panel().contains(mouseX, mouseY)
+                    : ((ConfigWindow) window).panel().contains(mouseX, mouseY);
+            if (inside) {
+                hovered = window;
+                break;
             }
+        }
+        for (FloatingWindow window : this.visibleWindows) {
+            boolean focused = window == visibleWindows.getLast();
+            int pointerX = window == hovered ? mouseX : -100;
+            if (window instanceof MessageWindow messageWindow) {
+                messageWindow.panel().render(context, screenWidth, screenHeight, pointerX, mouseY,
+                        focused, messageWindow.panel().groupId().equals(draggedMessage));
+            } else if (window instanceof ConfigWindow configWindow) {
+                configWindow.panel().render(context, screenWidth, screenHeight, pointerX, mouseY,
+                        focused, configWindow.panel().groupId().equals(draggedGroup), configIndexByTarget);
+            }
+        }
+        if (draggedGroup == null && draggedMessage == null && hovered instanceof MessageWindow message) {
+            var hit = message.panel().hitTest(mouseX, mouseY);
+            var item = message.panel().messageAt(hit.itemIndex());
+            if (tip.ready(item)) {
+                tip.draw(context, font, screenWidth, screenHeight, mouseX, mouseY,
+                        fastui.yure.client.message.QuickMessageSender.preview(item.content()));
+            }
+        } else {
+            tip.ready(null);
         }
     }
 

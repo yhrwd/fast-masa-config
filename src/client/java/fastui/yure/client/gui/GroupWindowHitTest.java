@@ -26,31 +26,26 @@ public final class GroupWindowHitTest {
         }
 
         for (ItemControls controls : itemControls) {
+            if (controls.itemIndex() < 0 || controls.itemIndex() >= layout.rows().size()
+                    || !layout.isRowFullyVisible(layout.rows().get(controls.itemIndex()), clampedScrollOffset)) {
+                continue;
+            }
             if (isInsideContent(mouseX, mouseY, contentViewport, controls.reset(), clampedScrollOffset)) {
                 return new Result(Target.RESET, controls.itemIndex());
             }
-        }
-
-        for (ItemControls controls : itemControls) {
             if (isInsideContent(mouseX, mouseY, contentViewport, controls.value(), clampedScrollOffset)) {
                 return new Result(Target.VALUE, controls.itemIndex());
             }
-        }
-
-        for (ItemControls controls : itemControls) {
             if (isInsideContent(mouseX, mouseY, contentViewport, controls.slider(), clampedScrollOffset)) {
                 return new Result(Target.SLIDER, controls.itemIndex());
             }
-        }
-
-        for (ItemControls controls : itemControls) {
             if (isInsideContent(mouseX, mouseY, contentViewport, controls.expand(), clampedScrollOffset)) {
                 return new Result(Target.EXPAND, controls.itemIndex());
             }
         }
 
         for (GroupWindowLayout.Row row : layout.rows()) {
-            if (isFullyInsideContent(contentViewport, row.x(), row.y() - clampedScrollOffset, row.width(), row.height())
+            if (layout.isRowFullyVisible(row, clampedScrollOffset)
                     && contentViewport.contains(mouseX, mouseY)
                     && GuiHitTest.isInside(mouseX, mouseY, row.x(), row.y() - clampedScrollOffset,
                     row.width(), row.height())) {

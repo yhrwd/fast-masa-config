@@ -4,6 +4,7 @@ import fastui.yure.FastMasaConfig;
 import fi.dy.masa.malilib.config.IConfigBase;
 import fi.dy.masa.malilib.gui.GuiConfigsBase;
 import fi.dy.masa.malilib.gui.interfaces.IConfigGui;
+import fi.dy.masa.malilib.gui.interfaces.IConfigGuiAllTab;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -27,6 +28,13 @@ public final class ConfigGuiGroupScanner {
     }
 
     public static List<Group> collectGroups(Object screen, IConfigGui configGui) {
+        if (configGui instanceof IConfigGuiAllTab) {
+            Optional<CandidateResult> tabs = findConfigTabs(screen.getClass())
+                    .flatMap(candidate -> scanCandidate(candidate, configGui));
+            if (tabs.isPresent()) {
+                return tabs.get().groups();
+            }
+        }
         List<CandidateResult> candidates = findGroupCandidates(screen).stream()
                 .map(candidate -> scanCandidate(candidate, configGui))
                 .flatMap(optional -> optional.stream())
@@ -35,6 +43,48 @@ public final class ConfigGuiGroupScanner {
         return selectBestCandidate(candidates)
                 .map(candidate -> candidate.groups())
                 .orElseGet(() -> List.of(defaultGroup(configGui)));
+    }
+
+    // The 26.x Masa screens store ConfigGuiTab in a static field, or in Litematica's DataManager.
+    // Read the individual tabs directly to avoid building ALL and probing unrelated mutable fields.
+    private static Optional<GroupCandidate> findConfigTabs(Class<?> screenClass) {
+        for (Class<?> type : findNestedEnumClasses(screenClass)) {
+            if (!type.getSimpleName().equals("ConfigGuiTab")) {
+                continue;
+            }
+            try {
+                Field field = screenClass.getDeclaredField("tab");
+                if (Modifier.isStatic(field.getModifiers()) && isMutableField(field) && field.getType() == type) {
+                    return Optional.of(configTabs(type, new GuiReflectionAccess.FieldSelectorAccess(field, null), "tab"));
+                }
+            } catch (NoSuchFieldException ignored) {
+                // The selector may be exposed by a getter/setter pair instead.
+            }
+            for (Class<?> holder : findLikelyStateHolderClasses(screenClass)) {
+                try {
+                    Method getter = holder.getDeclaredMethod("getConfigGuiTab");
+                    Method setter = holder.getDeclaredMethod("setConfigGuiTab", type);
+                    if (getter.getReturnType() == type && Modifier.isStatic(getter.getModifiers())
+                            && Modifier.isStatic(setter.getModifiers())) {
+                        return Optional.of(configTabs(type, new GuiReflectionAccess.MethodSelectorAccess(getter, setter),
+                                holder.getName() + ".getConfigGuiTab()"));
+                    }
+                } catch (NoSuchMethodException ignored) {
+                    // Try the next state holder.
+                }
+            }
+        }
+        return Optional.empty();
+    }
+
+    private static GroupCandidate configTabs(Class<?> type, GuiReflectionAccess.SelectorAccess access, String path) {
+        List<SelectorValue> values = new ArrayList<>();
+        for (Object tab : type.getEnumConstants()) {
+            if (!getGroupId(tab).equals("ALL")) {
+                values.add(new SelectorValue(tab, tab));
+            }
+        }
+        return new GroupCandidate(access, path, 0, values);
     }
 
     private static List<GroupCandidate> findGroupCandidates(Object screen) {
@@ -300,8 +350,13 @@ public final class ConfigGuiGroupScanner {
             try {
                 for (SelectorValue value : candidate.values()) {
                     candidate.access().set(value.selectorValue());
-                    List<GuiConfigsBase.ConfigOptionWrapper> configs = copyConfigs(configGui.getConfigs());
-                    groups.add(new GroupData(value.groupValue(), configs, configNames(configs)));
+                    try {
+                        List<GuiConfigsBase.ConfigOptionWrapper> configs = copyConfigs(configGui.getConfigs());
+                        groups.add(new GroupData(value.groupValue(), configs, configNames(configs)));
+                    } catch (RuntimeException | LinkageError failure) {
+                        FastMasaConfig.LOGGER.debug("Skipping unavailable config tab {}.{}", candidate.path(),
+                                value.groupValue(), failure);
+                    }
                 }
             } finally {
                 try {

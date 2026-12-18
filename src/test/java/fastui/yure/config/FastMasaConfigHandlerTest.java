@@ -120,6 +120,42 @@ class FastMasaConfigHandlerTest {
     }
 
     @Test
+    void partialLoadBacksUpOriginalBeforeAllowingSave(@TempDir Path dir) throws IOException {
+        String original = """
+                {"QuickMessageGroups":[{"id":"bad","name":"lost"},
+                 {"id":"2b3a9f80-9b32-4b6d-8b7d-b2cd7fba4d2f","name":"kept","messages":[]}]}
+                """;
+        Files.writeString(dir.resolve("fast-masa-config.json"), original);
+        FastMasaConfigHandler.loadFromDirectory(dir, file -> JsonParser.parseString(original),
+                FastMasaConfigHandler::loadQuickMessageGroups);
+
+        assertEquals("kept", QuickMessageStore.getGroups().getFirst().name());
+        assertFalse(FastMasaConfigHandler.isProtectingUnparsedFile());
+        try (Stream<Path> files = Files.list(dir)) {
+            Path backup = files.filter(path -> path.toString().contains(".broken-")).findFirst().orElseThrow();
+            assertEquals(original, Files.readString(backup));
+        }
+    }
+
+    @Test
+    void nestedLossKeepsProtectionIfBackupFails(@TempDir Path dir) throws IOException {
+        Path file = Files.writeString(dir.resolve("fast-masa-config.json"), "{}");
+        JsonObject root = JsonParser.parseString("""
+                {"Groups":[{"id":"default","items":[null,{"modId":"m","configName":"ok"}]}]}
+                """).getAsJsonObject();
+        FastMasaConfigHandler.loadFromDirectory(dir, ignored -> root, data -> {
+            try {
+                Files.delete(file);
+            } catch (IOException e) {
+                throw new java.io.UncheckedIOException(e);
+            }
+            return FastMasaConfigHandler.loadGroups(data, List.of());
+        });
+        assertEquals(1, ConfigGroupStore.getGroups().getFirst().items().size());
+        assertTrue(FastMasaConfigHandler.isProtectingUnparsedFile());
+    }
+
+    @Test
     void emptyGroupsDoesNotResurrectLegacyShortcuts() {
         ConfigGroupStore.clear();
         JsonObject root = JsonParser.parseString("{\"Groups\": []}").getAsJsonObject();

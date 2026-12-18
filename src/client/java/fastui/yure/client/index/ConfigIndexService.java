@@ -48,7 +48,7 @@ public final class ConfigIndexService {
 
             try {
                 collectScreenConfigs(result, indexedTargets, source);
-            } catch (Exception e) {
+            } catch (Exception | LinkageError e) {
                 FastMasaConfig.LOGGER.warn("索引配置屏失败: {}", source.modId(), e);
             }
         }

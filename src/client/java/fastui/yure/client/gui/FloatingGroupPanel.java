@@ -34,34 +34,15 @@ import java.util.function.ToIntFunction;
 public final class FloatingGroupPanel {
     private static final int TEXT = FastMasaMenuPalette.TEXT;
     private static final int MUTED = FastMasaMenuPalette.MUTED;
-    private static final int BASE = FastMasaMenuPalette.WINDOW_BACKGROUND;
     private static final int TRACK = FastMasaMenuPalette.TRACK;
-    /**
-     * 普通行总高。改大可增加所有非展开项的上下留白；展开项的标题区也固定使用此值。
-     * 建议保留至少默认字体高度 9px，再额外保留约 4~5px 上下留白。
-     */
     private static final int ROW_HEIGHT = 15;
-    /**
-     * 数值项展开后的总高。它由标题区、2px 间隔、滑条/数值控件区和底部间隔共同组成。
-     * 改大时，sliderBounds() 会自动让滑条在新增空间内垂直居中。
-     */
-    private static final int EXPANDED_HEIGHT = 43;
-    /** 窗口左右内边距，同时决定标签和滑条左起点。改大可增加留白，但会缩短滑条。 */
+    private static final int EXPANDED_HEIGHT = 32;
     private static final int ROW_PADDING = 5;
-    /** 所有悬浮窗口的最小内容宽度。改大将同时加宽收起和展开状态。 */
-    private static final int MIN_CONTENT_WIDTH = 56;
-    /**
-     * 长标题/选项可撑开的内容宽度上限。超过此宽度的标签交给跑马灯，窗口不再继续加宽。
-     * 要整体加宽悬浮菜单优先调这里；窗口最终还会额外加 GroupWindowLayout.WINDOW_PADDING * 2。
-     */
-    private static final int EXPANDED_MAX_CONTENT_WIDTH = 92;
-    /** 滑条右端与数值文本之间的空隙。改小可给滑条让出宽度，最小建议保留 2px。 */
-    private static final int SLIDER_VALUE_GAP = 2;
-    /**
-     * 数值文本预留宽度。改小可加长滑条；应至少容纳当前常用数值格式。
-     * 值显示被 fitText() 截断时应增大此值，而不是继续压缩滑条。
-     */
-    private static final int RESET_WIDTH = 12;
+    private static final int MIN_CONTENT_WIDTH = 96;
+    private static final int EXPANDED_MAX_CONTENT_WIDTH = 158;
+    private static final int RESET_WIDTH = 14;
+    private final Map<Integer, HoloPanelVisuals.Transition> switches = new java.util.HashMap<>();
+    private final Map<Integer, HoloPanelVisuals.Transition> expansions = new java.util.HashMap<>();
     private static final int[] EMPTY_ROW_HEIGHTS = new int[0];
     /**
      * 跑马灯速度，单位 px/s。当前 30 约为每 33ms 前进 1px；调小更慢，调大更快。
@@ -71,6 +52,8 @@ public final class FloatingGroupPanel {
 
     private final Font font;
     private final String groupId;
+    private final WindowVisuals visuals = new WindowVisuals();
+    private GroupWindowLayout fullLayout;
     private GroupWindowLayout layout;
     private List<RowModel> rows = List.of();
     private List<GroupWindowHitTest.ItemControls> controls = List.of();
@@ -196,14 +179,27 @@ public final class FloatingGroupPanel {
     }
 
     public void render(GuiContext context, int screenWidth, int screenHeight, int mouseX, int mouseY,
-            Map<ConfigIndexService.Target, ConfigIndexEntry> indexByTarget) {
+            boolean focused, boolean dragging, Map<ConfigIndexService.Target, ConfigIndexEntry> indexByTarget) {
         ConfigGroup group = ConfigGroupStore.get(this.groupId).orElse(null);
         if (group == null) {
             this.layout = null;
             return;
         }
         this.refreshRows(group, indexByTarget);
+        long now = HoloPanelVisuals.now();
+        for (var entry : expansions.entrySet()) {
+            int index = entry.getKey();
+            boolean open = rows.get(index).item().expanded();
+            float t = entry.getValue().update(open, now, 120);
+            int height = ROW_HEIGHT + Math.round((EXPANDED_HEIGHT - ROW_HEIGHT) * t);
+            if (rowHeights[index] != height) {
+                rowHeights[index] = height;
+                layout = null;
+            }
+        }
+        this.visuals.update(group.collapsed());
         this.refreshLayout(group, screenWidth, screenHeight);
+        this.layout = visuals.visibleLayout(fullLayout);
         this.scrollOffset = this.layout.clampScrollOffset(this.scrollOffset);
 
         if (this.layout.width() <= 0 || this.layout.height() <= 0) {
@@ -211,33 +207,9 @@ public final class FloatingGroupPanel {
         }
 
         int accent = FastMasaMenuPalette.accent();
-        int backgroundAlpha = FastMasaConfigs.Generic.FLOATING_BACKGROUND_ALPHA.getIntegerValue();
-        RenderUtils.drawRect(context, this.layout.x(), this.layout.y() + this.layout.headerHeight(), this.layout.width(),
-                Math.max(0, this.layout.height() - this.layout.headerHeight()),
-                HoloPanelVisuals.withAlpha(BASE, backgroundAlpha));
-        RenderUtils.drawRect(context, this.layout.x(), this.layout.y(), this.layout.width(), this.layout.headerHeight(),
-                HoloPanelVisuals.withAlpha(accent, backgroundAlpha));
-        HoloPanelVisuals.drawBorder(context, this.layout.x(), this.layout.y(), this.layout.width(), this.layout.height(),
-                HoloPanelVisuals.withAlpha(FastMasaMenuPalette.NEUTRAL, backgroundAlpha));
-        int headerControlsWidth = this.font.width("+") + ROW_PADDING * 2;
-        boolean hasHeaderTextSpace = this.layout.headerHeight() >= 16;
-        String title = fitText(group.name(), this.layout.width() - headerControlsWidth - ROW_PADDING * 2);
-        if (hasHeaderTextSpace && this.layout.width() > headerControlsWidth + ROW_PADDING * 2) {
-            context.drawString(this.font, title,
-                    this.layout.x() + ROW_PADDING,
-                    FloatingTextLayout.centeredTextY(this.layout.y(), this.layout.headerHeight(), this.font.lineHeight),
-                    TEXT, false);
-        }
-        if (hasHeaderTextSpace && this.layout.width() >= 20) {
-            String control = group.collapsed() ? "+" : "-";
-            int controlX = this.layout.x() + this.layout.width() - headerControlsWidth + ROW_PADDING;
-            context.drawString(this.font, control, FloatingTextLayout.centeredTextX(controlX,
-                    headerControlsWidth - ROW_PADDING * 2, this.font.width(control)),
-                    FloatingTextLayout.centeredTextY(this.layout.y(), this.layout.headerHeight(), this.font.lineHeight),
-                    TEXT, false);
-        }
-
-        if (group.collapsed()) {
+        visuals.drawFrame(context, font, layout, group.name(), focused, dragging);
+        visuals.hover(hitTest(mouseX, mouseY).itemIndex());
+        if (visuals.collapsed()) {
             return;
         }
 
@@ -251,15 +223,7 @@ public final class FloatingGroupPanel {
             drawRow(context, this.rows.get(indexInRows), indexInRows, row.x(), y, row.width(), mouseX, mouseY, accent);
         }
 
-        if (this.layout.maxScrollOffset() > 0) {
-            int trackY = this.layout.y() + this.layout.headerHeight();
-            int trackHeight = this.layout.height() - this.layout.headerHeight();
-            int thumbHeight = Math.max(12, trackHeight * this.layout.height() / Math.max(trackHeight, this.layout.contentHeight()));
-            int travel = Math.max(1, trackHeight - thumbHeight);
-            int thumbY = trackY + (int) Math.round(travel * (this.scrollOffset / (double) this.layout.maxScrollOffset()));
-            RenderUtils.drawRect(context, this.layout.x() + this.layout.width() - 4, trackY, 2, trackHeight, 0x661A1A1D);
-            RenderUtils.drawRect(context, this.layout.x() + this.layout.width() - 5, thumbY, 4, thumbHeight, accent);
-        }
+        visuals.drawScrollbar(context, layout, scrollOffset);
     }
 
     public GroupWindowHitTest.Result hitTest(int mouseX, int mouseY) {
@@ -364,9 +328,13 @@ public final class FloatingGroupPanel {
         }
 
         this.rows = buildRows(group, indexByTarget);
+        expansions.keySet().removeIf(index -> index >= rows.size() || !rows.get(index).numeric());
         this.rowHeights = new int[this.rows.size()];
         for (int index = 0; index < this.rows.size(); index++) {
             this.rowHeights[index] = this.rows.get(index).height();
+            if (rows.get(index).numeric()) {
+                expansions.computeIfAbsent(index, ignored -> new HoloPanelVisuals.Transition());
+            }
         }
         this.contentWidth = measureContentWidth(group.name());
         this.resolvedContentRevision = contentRevision;
@@ -380,18 +348,19 @@ public final class FloatingGroupPanel {
                 : this.contentWidth;
         if (this.layout != null && this.layoutScreenWidth == screenWidth && this.layoutScreenHeight == screenHeight
                 && this.layoutRequestedX == group.x() && this.layoutRequestedY == group.y()
-                && this.layoutCollapsed == group.collapsed() && this.layoutContentWidth == effectiveContentWidth) {
+                && this.layoutCollapsed == visuals.collapsed() && this.layoutContentWidth == effectiveContentWidth) {
             return;
         }
 
-        this.layout = GroupWindowLayout.calculate(screenWidth, screenHeight, group.x(), group.y(), group.collapsed(),
-                group.collapsed() ? EMPTY_ROW_HEIGHTS : this.rowHeights, effectiveContentWidth);
-        this.controls = group.collapsed() ? List.of() : buildControls();
+        this.fullLayout = GroupWindowLayout.calculate(screenWidth, screenHeight, group.x(), group.y(), visuals.collapsed(),
+                visuals.collapsed() ? EMPTY_ROW_HEIGHTS : this.rowHeights, effectiveContentWidth);
+        this.layout = fullLayout;
+        this.controls = visuals.collapsed() ? List.of() : buildControls();
         this.layoutScreenWidth = screenWidth;
         this.layoutScreenHeight = screenHeight;
         this.layoutRequestedX = group.x();
         this.layoutRequestedY = group.y();
-        this.layoutCollapsed = group.collapsed();
+        this.layoutCollapsed = visuals.collapsed();
         this.layoutContentWidth = effectiveContentWidth;
     }
 
@@ -418,10 +387,10 @@ public final class FloatingGroupPanel {
             GroupWindowHitTest.Bounds expand = model.numeric()
                     ? expandBounds(row)
                     : null;
-            GroupWindowHitTest.Bounds slider = model.shortcut() != null && model.numeric() && model.item().expanded()
+            GroupWindowHitTest.Bounds slider = model.numeric() && row.height() >= 29
                     ? sliderBounds(row)
                     : null;
-            GroupWindowHitTest.Bounds value = slider == null ? null : valueBounds(row);
+            GroupWindowHitTest.Bounds value = model.numeric() ? valueBounds(row) : null;
             GroupWindowHitTest.Bounds reset = slider == null ? null : resetBounds(row);
             result.add(new GroupWindowHitTest.ItemControls(index, expand, slider, value, reset));
         }
@@ -443,65 +412,47 @@ public final class FloatingGroupPanel {
             RenderUtils.drawRect(context, x, y, 2, ROW_HEIGHT, accent);
             return;
         }
-        boolean hovered = GuiHitTest.isInside(mouseX, mouseY, x, y, width, row.height());
-        boolean toggle = ShortcutControl.getControlType(row.shortcut().configEntry().config()) == ShortcutControlType.TOGGLE;
-        boolean enabled = toggle && ShortcutControl.getBooleanValue(row.shortcut().configEntry().config());
-        int rowColor = enabled ? FastMasaMenuPalette.MODULE_BACKGROUND
-                : (hovered ? FastMasaMenuPalette.ROW_HOVER : FastMasaMenuPalette.ROW);
-        // 非激活行也保留极轻的底色，避免文字与窗口背景融为一体；激活行再使用更强的模块色。
-        RenderUtils.drawRect(context, x, y, width, row.height(),
-                HoloPanelVisuals.withAlpha(rowColor, backgroundAlpha));
+        var config = row.shortcut().configEntry().config();
+        boolean numeric = row.numeric();
+        int height = rowHeights[rowIndex];
+        RenderUtils.drawRect(context, x, y, width, height, visuals.rowBackground(rowIndex, FastMasaMenuPalette.ROW));
         String label = row.shortcut().configEntry().displayName();
-        drawMarqueeLabel(context, label, x, y, width, ROW_HEIGHT, row.numeric() ? width - 28 : width - 8,
-                rowIndex, TEXT);
-        if (enabled) {
-            RenderUtils.drawRect(context, x, y, 2, row.height(), accent);
-        }
-        if (!row.numeric()) {
+        if (!numeric) {
+            boolean enabled = ShortcutControl.getBooleanValue(config);
+            float progress = switches.computeIfAbsent(rowIndex, ignored -> new HoloPanelVisuals.Transition())
+                    .update(enabled, HoloPanelVisuals.now(), 100);
+            drawMarqueeLabel(context, label, x, y, width, ROW_HEIGHT, width - 32, rowIndex, TEXT);
+            HoloPanelVisuals.drawSwitch(context, x + width - 25, y + 3, progress, accent);
             return;
-        } else if (row.item().expanded()) {
-            drawExpandedBorder(context, x, y, width, row.height());
-            double ratio = ShortcutControl.getSliderRatio(row.shortcut());
-            GroupWindowHitTest.Bounds slider = sliderBounds(new GroupWindowLayout.Row(0, x, y, width, row.height()));
-            int fillWidth = (int) Math.round(slider.width() * ratio);
-            int trackY = slider.y() + Math.max(0, (slider.height() - 3) / 2);
-            RenderUtils.drawRect(context, slider.x(), trackY, slider.width(), 3, TRACK);
-            RenderUtils.drawRect(context, slider.x(), trackY, fillWidth, 3, accent);
-            int handleY = slider.y() + Math.max(0, (slider.height() - 4) / 2);
-            drawSliderHandle(context, slider.x() + fillWidth - 2, handleY, TEXT);
-            GroupWindowLayout.Row expandedRow = new GroupWindowLayout.Row(0, x, y, width, row.height());
-            GroupWindowHitTest.Bounds value = valueBounds(expandedRow);
-            boolean editing = rowIndex == this.editingItemIndex;
-            String rawValue = editing ? this.editingValue : ShortcutControl.getValueText(row.shortcut().configEntry().config());
-            boolean showCursor = editing && (System.currentTimeMillis() / 500L) % 2L == 0L;
-            String valueText = fitText(rawValue + (showCursor ? "|" : ""), value.width() - 4);
-            RenderUtils.drawRect(context, value.x(), value.y(), value.width(), value.height(),
-                    editing ? FastMasaMenuPalette.ROW_HOVER : FastMasaMenuPalette.TRACK);
-            if (editing && this.editingValueSelected) {
-                RenderUtils.drawRect(context, value.x() + 2, value.y() + 2,
-                        Math.max(0, Math.min(value.width() - 4, this.font.width(rawValue))),
-                        Math.max(0, value.height() - 4), accent);
-            }
-            HoloPanelVisuals.drawBorder(context, value.x(), value.y(), value.width(), value.height(),
-                    editing ? accent : FastMasaMenuPalette.NEUTRAL);
-            context.drawString(this.font, valueText,
-                    value.x() + 2,
-                    FloatingTextLayout.centeredTextY(value.y(), value.height(), this.font.lineHeight),
-                    editing ? TEXT : MUTED, false);
-            GroupWindowHitTest.Bounds reset = resetBounds(expandedRow);
-            RenderUtils.drawRect(context, reset.x(), reset.y(), reset.width(), reset.height(), FastMasaMenuPalette.TRACK);
-            HoloPanelVisuals.drawBorder(context, reset.x(), reset.y(), reset.width(), reset.height(),
-                    FastMasaMenuPalette.NEUTRAL);
-            String resetLabel = "R";
-            context.drawString(this.font, resetLabel,
-                    FloatingTextLayout.centeredTextX(reset.x(), reset.width(), this.font.width(resetLabel)),
-                    FloatingTextLayout.centeredTextY(reset.y(), reset.height(), this.font.lineHeight), MUTED, false);
-            drawExpandButton(context, expandBounds(new GroupWindowLayout.Row(0, x, y, width, row.height())),
-                    true, accent);
-        } else {
-            drawExpandButton(context, expandBounds(new GroupWindowLayout.Row(0, x, y, width, row.height())),
-                    false, accent);
         }
+        var bounds = new GroupWindowLayout.Row(rowIndex, x, y, width, height);
+        var value = valueBounds(bounds);
+        drawMarqueeLabel(context, label, x, y, width, ROW_HEIGHT, value.x() - x - 8, rowIndex, TEXT);
+        boolean editing = rowIndex == editingItemIndex;
+        String raw = editing ? editingValue : ShortcutControl.getValueText(config);
+        String shown = fitText(raw + (editing && System.currentTimeMillis() / 500L % 2 == 0 ? "|" : ""), value.width() - 3);
+        if (editing || value.contains(mouseX, mouseY)) {
+            RenderUtils.drawRect(context, value.x(), value.y(), value.width(), value.height(),
+                    editing && editingValueSelected ? accent : TRACK);
+            HoloPanelVisuals.drawBorder(context, value.x(), value.y(), value.width(), value.height(), accent);
+        }
+        context.drawString(font, shown, value.x() + value.width() - 2 - font.width(shown), y + 3,
+                editing ? TEXT : MUTED, false);
+        var expand = expandBounds(bounds);
+        float open = (height - ROW_HEIGHT) / (float) (EXPANDED_HEIGHT - ROW_HEIGHT);
+        HoloPanelVisuals.chevron(context, expand.x() + expand.width() / 2, y + 7, open, open > 0 ? accent : MUTED);
+        if (height < 29) return;
+        var slider = sliderBounds(bounds);
+        int fill = (int) Math.round(slider.width() * ShortcutControl.getSliderRatio(row.shortcut()));
+        int thickness = slider.contains(mouseX, mouseY) ? 5 : 3;
+        int trackY = slider.y() + (slider.height() - thickness) / 2;
+        RenderUtils.drawRect(context, slider.x(), trackY, slider.width(), thickness, TRACK);
+        RenderUtils.drawRect(context, slider.x(), trackY, fill, thickness, accent);
+        drawSliderHandle(context, slider.x() + fill - 2, slider.y() + 3, TEXT);
+        var reset = resetBounds(bounds);
+        boolean modified = config instanceof fi.dy.masa.malilib.config.IConfigResettable resettable && resettable.isModified();
+        HoloPanelVisuals.resetIcon(context, reset.x() + 3, reset.y() + 2,
+                reset.contains(mouseX, mouseY) ? TEXT : modified ? accent : FastMasaMenuPalette.NEUTRAL);
     }
 
     private void drawUnavailableRow(GuiContext context, RowModel row, int rowIndex, int x, int y, int width) {
@@ -523,80 +474,41 @@ public final class FloatingGroupPanel {
         if (width.applyAsInt(text) <= maxWidth) {
             return text;
         }
-        String ellipsis = "...";
-        if (width.applyAsInt(ellipsis) > maxWidth) {
-            return fitPrefix(text, maxWidth, width);
+        String ellipsis = width.applyAsInt("...") <= maxWidth ? "..." : "";
+        int low = 0;
+        int high = text.codePointCount(0, text.length());
+        while (low < high) {
+            int mid = low + (high - low + 1) / 2;
+            String candidate = text.substring(0, text.offsetByCodePoints(0, mid)) + ellipsis;
+            if (width.applyAsInt(candidate) <= maxWidth) {
+                low = mid;
+            } else {
+                high = mid - 1;
+            }
         }
-        int end = text.length();
-        while (end > 0 && width.applyAsInt(text.substring(0, end) + ellipsis) > maxWidth) {
-            end--;
-        }
-        return text.substring(0, end) + ellipsis;
+        return text.substring(0, text.offsetByCodePoints(0, low)) + ellipsis;
     }
 
-    private static String fitPrefix(String text, int maxWidth, ToIntFunction<String> width) {
-        int end = text.length();
-        while (end > 0 && width.applyAsInt(text.substring(0, end)) > maxWidth) {
-            end--;
-        }
-        return text.substring(0, end);
-    }
-
-    /**
-     * 数值行右侧 +/- 的绘制和点击区域。16px 是按钮目标宽高，右侧 2px、上下 1px 是窗口留白。
-     * 改这里会同时影响 drawExpandButton() 和鼠标命中，不需要到 QuickConfigScreen 再改一份坐标。
-     */
     static GroupWindowHitTest.Bounds expandBounds(GroupWindowLayout.Row row) {
         int width = Math.min(16, Math.max(0, row.width() - 4));
-        return new GroupWindowHitTest.Bounds(row.x() + Math.max(0, row.width() - width - 2), row.y() + 1, width,
-                Math.min(16, Math.max(0, row.height() - 2)));
+        return new GroupWindowHitTest.Bounds(row.x() + Math.max(0, row.width() - width - 2), row.y(), width, ROW_HEIGHT);
     }
 
-    /** The slider occupies its own line beneath the title. */
-    static GroupWindowHitTest.Bounds sliderBounds(GroupWindowLayout.Row row) {
-        int detailTop = row.y() + ROW_HEIGHT + 2;
-        int x = row.x() + ROW_PADDING;
-        int end = row.x() + row.width() - ROW_PADDING;
-        return new GroupWindowHitTest.Bounds(x, detailTop, Math.max(0, end - x), 8);
-    }
-
-    /** The editable value field occupies the third line of an expanded numeric row. */
     static GroupWindowHitTest.Bounds valueBounds(GroupWindowLayout.Row row) {
-        int x = row.x() + ROW_PADDING;
-        int end = row.x() + row.width() - ROW_PADDING;
-        return new GroupWindowHitTest.Bounds(x, row.y() + ROW_HEIGHT + 13,
-                Math.max(0, end - x - SLIDER_VALUE_GAP - RESET_WIDTH), 10);
+        int end = expandBounds(row).x();
+        int width = Math.min(48, Math.max(0, (end - row.x()) / 2));
+        return new GroupWindowHitTest.Bounds(end - width, row.y() + 1, width, ROW_HEIGHT - 2);
     }
 
     static GroupWindowHitTest.Bounds resetBounds(GroupWindowLayout.Row row) {
-        GroupWindowHitTest.Bounds value = valueBounds(row);
-        return new GroupWindowHitTest.Bounds(value.x() + value.width() + SLIDER_VALUE_GAP, value.y(), RESET_WIDTH,
-                value.height());
+        int width = Math.min(RESET_WIDTH, Math.max(0, row.width() - 4));
+        return new GroupWindowHitTest.Bounds(row.x() + Math.max(0, row.width() - width - 4), row.y() + 17, width, 12);
     }
 
-    private void drawExpandButton(GuiContext context, GroupWindowHitTest.Bounds bounds, boolean expanded, int accent) {
-        String control = expanded ? "-" : "+";
-        context.drawString(this.font, control,
-                FloatingTextLayout.centeredTextX(bounds.x(), bounds.width(), this.font.width(control)),
-                // +/- 的字形重心比普通文字高，centeredSymbolY() 已额外向下补 1px。
-                FloatingTextLayout.centeredSymbolY(bounds.y(), bounds.height(), this.font.lineHeight),
-                expanded ? accent : MUTED,
-                false);
+    static GroupWindowHitTest.Bounds sliderBounds(GroupWindowLayout.Row row) {
+        int x = row.x() + Math.min(ROW_PADDING, row.width());
+        return new GroupWindowHitTest.Bounds(x, row.y() + 17, Math.max(0, resetBounds(row).x() - x - 3), 11);
     }
-
-    /**
-     * 展开区边框。起点的 2px 和总高度公式须与 sliderBounds() 保持一致，否则滑条会跑出边框。
-     * 若只想加大边框内部高度，优先调 EXPANDED_HEIGHT。
-     */
-    private void drawExpandedBorder(GuiContext context, int x, int y, int width, int height) {
-        int top = y + ROW_HEIGHT + 2;
-        int borderHeight = Math.max(0, height - ROW_HEIGHT - 4);
-        if (borderHeight <= 1 || width <= 1) {
-            return;
-        }
-        HoloPanelVisuals.drawBorder(context, x, top, width, borderHeight, FastMasaMenuPalette.NEUTRAL);
-    }
-
 
     /** 4x4px 菱形滑块把手。改尺寸时也要同步调整 drawRow() 中的 handleY 和横向 -2px 偏移。 */
     private void drawSliderHandle(GuiContext context, int x, int y, int color) {
@@ -610,12 +522,10 @@ public final class FloatingGroupPanel {
      * 必须同步调整这里的预留宽度，否则文本会在渲染时被意外截断。
      */
     private int measureContentWidth(String groupName) {
-        int collapseControlWidth = this.font.width("+");
-        int width = this.font.width(groupName) + collapseControlWidth + ROW_PADDING * 2 - 10;
+        int width = this.font.width(groupName) + 34;
         for (RowModel row : this.rows) {
             String label = measureRowLabel(row);
-            // 数值项额外预留 56px 给 +/-、数值和间距；布尔项只预留右侧呼吸空间 12px。
-            int rowWidth = this.font.width(label) + ROW_PADDING * 2 + (row.numeric() ? 72 : 12);
+            int rowWidth = this.font.width(label) + ROW_PADDING * 2 + (row.numeric() ? 70 : 24);
             // 长选项不撑大窗口，交给 drawMarqueeLabel 在固定文本区内滚动；标题则始终优先完整显示。
             width = Math.max(width, Math.min(EXPANDED_MAX_CONTENT_WIDTH, rowWidth));
         }
@@ -638,7 +548,7 @@ public final class FloatingGroupPanel {
         int textWidth = this.font.width(text);
         String renderedText = text;
         int drawX = labelX;
-        if (textWidth > labelWidth) {
+        if (textWidth > labelWidth && FastMasaConfigs.Generic.PANEL_ANIMATIONS.getBooleanValue()) {
             // 三个空格决定两轮文本之间的停顿距离；调大可增加分隔空白。
             String gap = "   ";
             int cycleWidth = textWidth + this.font.width(gap);

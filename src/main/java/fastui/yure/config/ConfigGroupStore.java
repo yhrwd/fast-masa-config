@@ -244,11 +244,13 @@ public final class ConfigGroupStore {
         return groups;
     }
 
-    public static void fromJson(JsonArray groups) {
+    /** Returns false if any group or nested entry could not be retained. */
+    public static boolean fromJson(JsonArray groups) {
         clear();
         if (groups == null) {
-            return;
+            return true;
         }
+        boolean complete = true;
 
         for (JsonElement element : groups) {
             if (!element.isJsonObject()) {
@@ -286,8 +288,12 @@ public final class ConfigGroupStore {
                             stringValue(itemObject, "groupId", ""), stringValue(itemObject, "configName", ""),
                             booleanValue(itemObject, "expanded", false)));
                 }
+                complete &= group.items().size() == items.getAsJsonArray().size();
+            } else if (items != null) {
+                complete = false;
             }
         }
+        return complete && GROUPS.size() == groups.size();
     }
 
     /** Migrate legacy targets; the complete ShortcutEntry metadata remains in the retained Shortcuts array. */

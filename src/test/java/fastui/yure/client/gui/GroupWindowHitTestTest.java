@@ -94,6 +94,20 @@ class GroupWindowHitTestTest {
     }
 
     @Test
+    void hiddenExpandedRowCannotReceiveClicksOnFullyVisibleControls() {
+        GroupWindowLayout layout = GroupWindowLayout.calculate(480, 90, 10, 10, false, new int[]{32, 32, 32}, 196);
+        GroupWindowLayout.Row row = layout.rows().getFirst();
+        var controls = new GroupWindowHitTest.ItemControls(0, null, FloatingGroupPanel.sliderBounds(row),
+                FloatingGroupPanel.valueBounds(row), FloatingGroupPanel.resetBounds(row));
+        for (var bounds : List.of(controls.slider(), controls.reset())) {
+            var hit = GroupWindowHitTest.hitTest(layout, 15, bounds.x(), bounds.y() - 15, null, List.of(controls));
+            assertEquals(GroupWindowHitTest.Target.NONE, hit.target());
+        }
+        assertEquals(GroupWindowHitTest.Target.HEADER, GroupWindowHitTest.hitTest(layout, 15,
+                controls.value().x(), controls.value().y() - 15, null, List.of(controls)).target());
+    }
+
+    @Test
     void scrollbarWinsOverOverlappingExpandedRowControls() {
         GroupWindowLayout layout = GroupWindowLayout.calculate(400, 300, 40, 40, false, new int[]{51});
         GroupWindowHitTest.Bounds scrollbar = new GroupWindowHitTest.Bounds(layout.x() + layout.width() - 6, 60, 6, 25);
@@ -125,11 +139,12 @@ class GroupWindowHitTestTest {
         assertEquals("", FloatingGroupPanel.fitText("abcdef", -1, String::length));
         assertEquals("ab", FloatingGroupPanel.fitText("abcdef", 2, String::length));
         assertEquals("a...", FloatingGroupPanel.fitText("abcdef", 4, String::length));
+        assertEquals("a...", FloatingGroupPanel.fitText("a😀bcdef", 5, String::length));
     }
 
     @Test
-    void numericControlsUseBoxedExpandAndSliderBoundsBelowTheRow() {
-        GroupWindowLayout.Row row = new GroupWindowLayout.Row(0, 40, 60, 196, 42);
+    void numericValueFitsBesideTheLabelAndResetFitsBesideTheSlider() {
+        GroupWindowLayout.Row row = new GroupWindowLayout.Row(0, 40, 60, 196, 32);
 
         GroupWindowHitTest.Bounds expand = FloatingGroupPanel.expandBounds(row);
         GroupWindowHitTest.Bounds slider = FloatingGroupPanel.sliderBounds(row);
@@ -141,11 +156,12 @@ class GroupWindowHitTestTest {
         assertTrue(slider.x() > row.x());
         assertTrue(slider.y() > row.y() + expand.height());
         assertTrue(slider.width() > 0);
-        assertTrue(value.y() > slider.y() + slider.height());
+        assertTrue(value.y() + value.height() <= slider.y());
         assertTrue(value.x() + value.width() <= row.x() + row.width());
-        assertEquals(value.y(), reset.y());
-        assertEquals(value.height(), reset.height());
-        assertEquals(value.x() + value.width() + 2, reset.x());
+        assertTrue(value.x() + value.width() <= expand.x());
+        assertEquals(slider.y(), reset.y());
+        assertTrue(slider.x() + slider.width() < reset.x());
+        assertTrue(reset.y() + reset.height() <= row.y() + row.height());
         assertTrue(reset.x() + reset.width() <= row.x() + row.width());
     }
 }

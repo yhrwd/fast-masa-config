@@ -1,6 +1,8 @@
 package fastui.yure.client.gui;
 
 import fastui.yure.client.compat.TargetCompat;
+import fastui.yure.client.message.QuickMessageSender;
+import fi.dy.masa.malilib.config.IStringRepresentable;
 import fastui.yure.FastMasaConfig;
 import fastui.yure.client.index.ConfigIndexEntry;
 import fastui.yure.client.index.ConfigIndexService;
@@ -93,8 +95,8 @@ public final class FastMasaConfigGui extends GuiBase implements IKeybindConfigGu
     private boolean searchFieldFocused;
     private int groupNameFieldWidth;
     private boolean groupNameFieldFocused;
-    private int quickMessageLabelFieldWidth;
-    private int quickMessageContentFieldWidth;
+    private FullConfigPageLayout.MessageEditor messageEditor;
+    private boolean variableHelpOpen;
     private boolean quickMessageLabelFieldFocused;
     private boolean quickMessageContentFieldFocused;
     private ConfigButtonKeybind activeKeybindButton;
@@ -119,6 +121,10 @@ public final class FastMasaConfigGui extends GuiBase implements IKeybindConfigGu
     private String selectedQuickMessageGroupId = "";
     private String editingQuickMessageId = "";
     private int scrollOffset;
+    private int sidebar;
+    private int firstGroup;
+    private final HoverTip tip = new HoverTip();
+    private final java.util.Map<IConfigBase, HoloPanelVisuals.Transition> switches = new java.util.IdentityHashMap<>();
     private List<QuickMessage> filteredQuickMessages = List.of();
 
     /**
@@ -171,6 +177,9 @@ public final class FastMasaConfigGui extends GuiBase implements IKeybindConfigGu
     @Override
     public void initGui() {
         super.initGui();
+        sidebar = FullConfigPageLayout.sidebarWidth(width);
+        tip.ready(null);
+        variableHelpOpen = false;
         // super.initGui 的 clearElements 已清空 textFields，这里只需重置编辑状态。
         this.editingValueConfig = null;
         this.numericValueField = null;
@@ -186,9 +195,18 @@ public final class FastMasaConfigGui extends GuiBase implements IKeybindConfigGu
         if (tab == ConfigGuiTab.QUICK_MESSAGES) {
             this.normalizeSelectedQuickMessageGroup();
         }
+        if (sidebar > 0 && groupCount() > 0 && groupCapacity() > 0) {
+            int selected = tab == ConfigGuiTab.ALL_CONFIGS
+                    ? ConfigGroupStore.getGroups().indexOf(getSelectedGroup())
+                    : QuickMessageStore.getGroups().indexOf(getSelectedQuickMessageGroup());
+            firstGroup = clamp(firstGroup, Math.max(0, selected - groupCapacity() + 1),
+                    Math.min(selected, Math.max(0, groupCount() - groupCapacity())));
+        } else {
+            firstGroup = 0;
+        }
         this.clearOptions();
         this.buildConfigSwitcher();
-        this.createTabButtons();
+        if (sidebar == 0) this.createTabButtons();
         this.createTabInputs();
         this.refreshVisibleRows();
     }
@@ -201,6 +219,7 @@ public final class FastMasaConfigGui extends GuiBase implements IKeybindConfigGu
 
         this.drawScreenBackground(ctx, mouseX, mouseY);
         this.drawTitle(ctx, mouseX, mouseY, partialTicks);
+        if (sidebar > 0) drawNavigation(ctx, mouseX, mouseY);
         this.drawContents(ctx, mouseX, mouseY, partialTicks);
         this.drawButtons(ctx, mouseX, mouseY, partialTicks);
         this.drawTextFields(ctx, mouseX, mouseY);
@@ -209,6 +228,12 @@ public final class FastMasaConfigGui extends GuiBase implements IKeybindConfigGu
         this.drawHoveredWidget(ctx, mouseX, mouseY);
         this.drawButtonHoverTexts(ctx, mouseX, mouseY, partialTicks);
         this.drawGuiMessages(ctx);
+        if (variableHelpOpen) {
+            tip.draw(ctx, font, width, height, contentLeft(), messageEditor.actionY(),
+                    StringUtils.translate("fast-masa-config.gui.quick_messages.variables"));
+        } else {
+            drawRowTip(ctx, mouseX, mouseY);
+        }
     }
 
     @Override
@@ -221,6 +246,10 @@ public final class FastMasaConfigGui extends GuiBase implements IKeybindConfigGu
     public boolean onMouseClicked(net.minecraft.client.input.MouseButtonEvent click, boolean doubleClick) {
         int mouseX = (int) click.x();
         int mouseY = (int) click.y();
+        if (variableHelpOpen) {
+            variableHelpOpen = false;
+            return true;
+        }
         this.searchFieldFocused = this.isSearchFieldHit(mouseX, mouseY);
         this.groupNameFieldFocused = this.isGroupNameFieldHit(mouseX, mouseY);
         this.quickMessageLabelFieldFocused = this.isQuickMessageLabelFieldHit(mouseX, mouseY);
@@ -250,6 +279,10 @@ public final class FastMasaConfigGui extends GuiBase implements IKeybindConfigGu
             return true;
         }
 
+        if (mouseX < sidebar) {
+            clickNavigation(mouseX, mouseY);
+            return true;
+        }
         boolean handled = switch (tab) {
             case GENERIC -> this.handleGenericClick(mouseX, mouseY);
             case ALL_CONFIGS -> this.handleAllConfigsClick(mouseX, mouseY);
@@ -292,6 +325,11 @@ public final class FastMasaConfigGui extends GuiBase implements IKeybindConfigGu
 
     @Override
     public boolean onMouseScrolled(double mouseX, double mouseY, double horizontalAmount, double verticalAmount) {
+        if (variableHelpOpen) return true;
+        if (mouseX < sidebar && mouseY >= groupTop()) {
+            firstGroup = clamp(firstGroup - (int) Math.signum(verticalAmount), 0, Math.max(0, groupCount() - groupCapacity()));
+            return true;
+        }
         if (super.onMouseScrolled(mouseX, mouseY, horizontalAmount, verticalAmount)) {
             return true;
         }
@@ -320,6 +358,10 @@ public final class FastMasaConfigGui extends GuiBase implements IKeybindConfigGu
     @Override
     public boolean onKeyTyped(net.minecraft.client.input.KeyEvent input) {
         int keyCode = input.key();
+        if (variableHelpOpen) {
+            variableHelpOpen = false;
+            if (keyCode == TargetCompat.KEY_ESCAPE) return true;
+        }
 
         if (this.inputSuppressor.shouldSuppressKey(keyCode)) {
             return true;
@@ -532,14 +574,101 @@ public final class FastMasaConfigGui extends GuiBase implements IKeybindConfigGu
         }
     }
 
+    private int contentLeft() {
+        return sidebar + MARGIN;
+    }
+
+    private int pageWidth() {
+        return width - sidebar;
+    }
+
+    private static final ConfigGuiTab[] TABS = ConfigGuiTab.values();
+
+    private int groupTop() {
+        return FullConfigPageLayout.NAV_TOP + TABS.length * FullConfigPageLayout.NAV_STEP + 24;
+    }
+
+    private int groupCapacity() {
+        return Math.max(0, (height - groupTop() - 4) / FullConfigPageLayout.NAV_STEP);
+    }
+
+    private int groupCount() {
+        return switch (tab) {
+            case ALL_CONFIGS -> ConfigGroupStore.getGroups().size();
+            case QUICK_MESSAGES -> QuickMessageStore.getGroups().size();
+            default -> 0;
+        };
+    }
+
+    private void drawNavigation(GuiContext ctx, int mx, int my) {
+        RenderUtils.drawRect(ctx, 0, 26, sidebar, height - 26, FullConfigPalette.SURFACE);
+        RenderUtils.drawRect(ctx, sidebar - 1, 26, 1, height - 26, COLOR_BORDER);
+        int top = FullConfigPageLayout.NAV_TOP;
+        for (ConfigGuiTab page : TABS) {
+            drawNavItem(ctx, mx, my, top, page.getDisplayName(sidebar < 104), page == tab);
+            top += FullConfigPageLayout.NAV_STEP;
+        }
+        if (groupCount() == 0 || groupCapacity() == 0) return;
+        RenderUtils.drawRect(ctx, 10, top + 1, sidebar - 20, 1, COLOR_BORDER);
+        drawString(ctx, StringUtils.translate("fast-masa-config.gui.full.groups"), 12, top + 8, COLOR_MUTED);
+        int end = Math.min(groupCount(), firstGroup + groupCapacity());
+        for (int i = firstGroup; i < end; i++) {
+            int y = groupTop() + (i - firstGroup) * FullConfigPageLayout.NAV_STEP;
+            if (tab == ConfigGuiTab.ALL_CONFIGS) {
+                ConfigGroup group = ConfigGroupStore.getGroups().get(i);
+                drawNavItem(ctx, mx, my, y, group.name(), group.id().equals(selectedGroupId));
+            } else {
+                QuickMessageGroup group = QuickMessageStore.getGroups().get(i);
+                drawNavItem(ctx, mx, my, y, group.name(), group.id().equals(selectedQuickMessageGroupId));
+            }
+        }
+        if (groupCount() > groupCapacity()) {
+            int track = groupCapacity() * FullConfigPageLayout.NAV_STEP;
+            int thumb = Math.max(5, track * groupCapacity() / groupCount());
+            int y = groupTop() + (track - thumb) * firstGroup / (groupCount() - groupCapacity());
+            RenderUtils.drawRect(ctx, sidebar - 4, y, 2, thumb, COLOR_ACCENT);
+        }
+    }
+
+    private void drawNavItem(GuiContext ctx, int mx, int my, int y, String label, boolean active) {
+        boolean hovered = GuiHitTest.isInside(mx, my, 6, y, sidebar - 12, BUTTON_HEIGHT);
+        if (active || hovered) {
+            RenderUtils.drawRect(ctx, 6, y, sidebar - 12, BUTTON_HEIGHT,
+                    active ? FullConfigPalette.MODULE_BACKGROUND : COLOR_ROW_HOVER);
+        }
+        if (active) RenderUtils.drawRect(ctx, 6, y + 2, 2, BUTTON_HEIGHT - 4, COLOR_ACCENT);
+        ctx.drawString(font, fitText(label, sidebar - 24), 12, y + 6, active ? COLOR_ACCENT : COLOR_TEXT, false);
+    }
+
+    private void clickNavigation(int x, int y) {
+        int page = FullConfigPageLayout.navIndex(x, y, sidebar, FullConfigPageLayout.NAV_TOP, TABS.length);
+        if (page >= 0) {
+            if (tab == TABS[page]) return;
+            tab = TABS[page];
+            firstGroup = 0;
+        } else {
+            int row = FullConfigPageLayout.navIndex(x, y, sidebar, groupTop(),
+                    Math.min(groupCapacity(), groupCount() - firstGroup));
+            if (row < 0) return;
+            if (tab == ConfigGuiTab.ALL_CONFIGS) {
+                selectedGroupId = ConfigGroupStore.getGroups().get(firstGroup + row).id();
+            } else {
+                selectedQuickMessageGroupId = QuickMessageStore.getGroups().get(firstGroup + row).id();
+            }
+        }
+        scrollOffset = 0;
+        initGui();
+    }
+
     private void createTabButtons() {
         FullConfigPageLayout.TabStrip layout = this.getTabStrip();
         ConfigGuiTab[] tabs = ConfigGuiTab.values();
         for (int index = 0; index < tabs.length; index++) {
             ConfigGuiTab value = tabs[index];
-            ButtonGeneric button = new ButtonGeneric(layout.xFor(index), layout.yFor(index), layout.buttonWidth(index),
+            PageButton button = new PageButton(layout.xFor(index), layout.yFor(index), layout.buttonWidth(index),
                     BUTTON_HEIGHT, value.getDisplayName(layout.usesCompactLabels()));
-            button.setEnabled(tab != value);
+            button.activeTab = tab == value;
+            button.setEnabled(!button.activeTab);
             this.addButton(button, (clicked, mouseButton) -> {
                 tab = value;
                 this.scrollOffset = 0;
@@ -553,6 +682,7 @@ public final class FastMasaConfigGui extends GuiBase implements IKeybindConfigGu
         this.groupNameField = null;
         this.quickMessageLabelField = null;
         this.quickMessageContentField = null;
+        this.editingQuickMessageId = "";
         this.searchFieldFocused = false;
         this.groupNameFieldFocused = false;
         this.quickMessageLabelFieldFocused = false;
@@ -560,16 +690,16 @@ public final class FastMasaConfigGui extends GuiBase implements IKeybindConfigGu
 
         boolean compactFilters = this.isCompactFilterLayout();
         boolean supportsConfigFilters = tab == ConfigGuiTab.ALL_CONFIGS;
-        boolean wrapFilters = supportsConfigFilters && filterControlsWrap(this.width);
+        boolean wrapFilters = supportsConfigFilters && filterControlsWrap(pageWidth());
         int filterButtonWidth = !supportsConfigFilters ? 0
                 : (compactFilters ? 60 : 110);
         int modButtonWidth = !supportsConfigFilters ? 0 : (compactFilters ? 60 : 118);
         int groupButtonWidth = !supportsConfigFilters ? 0 : (compactFilters ? 60 : 118);
         int searchY = this.getSearchY();
-        // 三个筛选控件的间距合计 24px（6+6+12），扣准后分组下拉右缘恰好对齐右边距。
-        int searchWidth = wrapFilters ? Math.max(80, this.width - MARGIN * 2) : Math.min(220,
-                Math.max(80, this.width - MARGIN * 2 - filterButtonWidth - modButtonWidth - groupButtonWidth - 24));
-        this.searchField = new GuiTextFieldGeneric(MARGIN, searchY, searchWidth, 18, this.font);
+        int gaps = supportsConfigFilters ? 3 * 6 : 0;
+        int searchWidth = wrapFilters ? Math.max(80, pageWidth() - MARGIN * 2) : Math.min(420,
+                Math.max(80, pageWidth() - MARGIN * 2 - filterButtonWidth - modButtonWidth - groupButtonWidth - gaps));
+        this.searchField = new GuiTextFieldGeneric(contentLeft(), searchY, searchWidth, 18, this.font);
         this.searchFieldWidth = searchWidth;
         this.searchField.setMaxLength(128);
         this.searchField.setSuggestion("");
@@ -577,8 +707,8 @@ public final class FastMasaConfigGui extends GuiBase implements IKeybindConfigGu
 
         if (tab == ConfigGuiTab.ALL_CONFIGS) {
             int filterY = wrapFilters ? searchY + BUTTON_HEIGHT + 4 : searchY - 1;
-            int filterX = wrapFilters ? MARGIN : MARGIN + searchWidth + 6;
-            this.addButton(new ButtonGeneric(filterX, filterY, filterButtonWidth,
+            int filterX = wrapFilters ? contentLeft() : contentLeft() + searchWidth + 6;
+            this.addButton(new PageButton(filterX, filterY, filterButtonWidth,
                     BUTTON_HEIGHT, this.getFilterButtonText()), (button, mouseButton) -> {
                         this.filterMode = this.getNextFilterMode();
                         this.scrollOffset = 0;
@@ -654,13 +784,14 @@ public final class FastMasaConfigGui extends GuiBase implements IKeybindConfigGu
     }
 
     private void drawGenericRows(GuiContext context, int mouseX, int mouseY) {
-        int x = MARGIN;
-        int width = this.width - MARGIN * 2;
+        int x = contentLeft();
+        int width = pageWidth() - MARGIN * 2;
         int controlX = this.getControlX();
         int total = tab == ConfigGuiTab.TOOLS ? FastMasaConfigs.Tools.OPTIONS.size()
                 : FastMasaConfigs.Generic.OPTIONS.size();
         this.drawListHeader(context, this.filteredGenericConfigs.size(), total);
 
+        this.positionOpenQuickConfigButton(-1000);
         if (this.filteredGenericConfigs.isEmpty()) {
             this.drawEmptyText(context, StringUtils.translate("fast-masa-config.gui.full.empty_search"));
             return;
@@ -668,15 +799,13 @@ public final class FastMasaConfigGui extends GuiBase implements IKeybindConfigGu
 
         int visible = this.getVisibleRows();
         int end = Math.min(this.filteredGenericConfigs.size(), this.scrollOffset + visible);
-        this.positionOpenQuickConfigButton(-1000);
 
         for (int i = this.scrollOffset; i < end; i++) {
             IConfigBase config = this.filteredGenericConfigs.get(i);
             int y = this.getListTop() + (i - this.scrollOffset) * (ROW_HEIGHT + ROW_GAP);
             boolean hovered = GuiHitTest.isInside(mouseX, mouseY, x, y, width, ROW_HEIGHT);
             this.drawRowBase(context, x, y, width, hovered, false);
-            this.drawString(context, fitText(config.getConfigGuiDisplayName(), controlX - x - 24), x + 8, y + 6,
-                    COLOR_TEXT);
+            drawHighlighted(context, config.getConfigGuiDisplayName(), x + 8, y + 6, controlX - x - 16, COLOR_TEXT, false);
             this.drawString(context, fitText(config.getComment() == null ? "" : config.getComment(), controlX - x - 24),
                     x + 8, y + 18, COLOR_MUTED);
 
@@ -693,17 +822,20 @@ public final class FastMasaConfigGui extends GuiBase implements IKeybindConfigGu
     private void drawGenericControl(GuiContext context, IConfigBase config, int x, int y, int mouseX, int mouseY) {
         if (config instanceof IConfigBoolean booleanConfig) {
             boolean enabled = booleanConfig.getBooleanValue();
-            int bg = enabled ? COLOR_ACCENT : FullConfigPalette.NEUTRAL;
-            this.drawSmallButton(context, x, y, 64, StringUtils.translate(enabled
-                    ? "fast-masa-config.gui.boolean.on" : "fast-masa-config.gui.boolean.off"), bg,
-                    GuiHitTest.isInside(mouseX, mouseY, x, y, 64, BUTTON_HEIGHT));
+            float progress = switches.computeIfAbsent(config, ignored -> new HoloPanelVisuals.Transition())
+                    .update(enabled, HoloPanelVisuals.now(), 100);
+            boolean hovered = GuiHitTest.isInside(mouseX, mouseY, x, y, 64, BUTTON_HEIGHT);
+            RenderUtils.drawRect(context, x, y, 64, BUTTON_HEIGHT, hovered ? FullConfigPalette.NUMERIC_TRACK_HOVER : FullConfigPalette.BUTTON);
+            HoloPanelVisuals.drawSwitch(context, x + 5, y + 5, progress, COLOR_ACCENT);
+            String state = StringUtils.translate(enabled ? "fast-masa-config.gui.boolean.on" : "fast-masa-config.gui.boolean.off");
+            context.drawString(font, state.replaceAll("§.", ""), x + 28, y + 6, enabled ? COLOR_ACCENT : COLOR_MUTED, false);
             this.drawResetButton(context, config, x + 70, y, 54, mouseX, mouseY);
         } else if (config instanceof IConfigInteger integerConfig) {
-            this.drawNumericControl(context, config, NumericControlLayout.calculate(this.width), y, mouseX, mouseY,
+            this.drawNumericControl(context, config, numericLayout(), y, mouseX, mouseY,
                     integerConfig.getStringValue(),
                     this.getIntegerRatio(integerConfig));
         } else if (config instanceof IConfigDouble doubleConfig) {
-            this.drawNumericControl(context, config, NumericControlLayout.calculate(this.width), y, mouseX, mouseY,
+            this.drawNumericControl(context, config, numericLayout(), y, mouseX, mouseY,
                     formatDouble(doubleConfig.getDoubleValue()),
                     this.getDoubleRatio(doubleConfig));
         } else if (config instanceof IConfigColor colorConfig) {
@@ -773,50 +905,118 @@ public final class FastMasaConfigGui extends GuiBase implements IKeybindConfigGu
         int end = Math.min(this.filteredQuickMessages.size(), this.scrollOffset + visible);
         for (int index = this.scrollOffset; index < end; index++) {
             QuickMessage message = this.filteredQuickMessages.get(index);
-            int x = MARGIN;
+            int x = contentLeft();
             int y = this.getListTop() + (index - this.scrollOffset) * (ROW_HEIGHT + ROW_GAP);
-            int width = this.width - MARGIN * 2;
-            int buttonX = x + width - 76;
+            int width = pageWidth() - MARGIN * 2;
+            int buttonX = x + width - 32;
             boolean selectedMessage = message.id().equals(this.editingQuickMessageId);
             boolean hovered = GuiHitTest.isInside(mouseX, mouseY, x, y, width, ROW_HEIGHT);
             this.drawRowBase(context, x, y, width, hovered, selectedMessage);
-            this.drawString(context, fitText(message.displayName(), buttonX - x - 16), x + 8, y + 6, COLOR_TEXT);
-            String meta = (message.isCommand()
-                    ? StringUtils.translate("fast-masa-config.gui.quick_messages.command_prefix")
-                    : "") + message.content();
-            this.drawString(context, fitText(meta, buttonX - x - 16), x + 8, y + 18, COLOR_MUTED);
+            HoloPanelVisuals.messageIcon(context, x + 8, y + 11, message.isCommand(), message.isCommand() ? COLOR_ACCENT : COLOR_MUTED);
+            int labelWidth = buttonX - x - 80;
+            if (message.label().isBlank()) {
+                drawHighlighted(context, message.content(), x + 24, y + 11, labelWidth, COLOR_TEXT, true);
+            } else {
+                drawHighlighted(context, message.label(), x + 24, y + 6, labelWidth, COLOR_TEXT, false);
+                drawHighlighted(context, message.content(), x + 24, y + 18, labelWidth, COLOR_MUTED, true);
+            }
             this.drawSmallButton(context, buttonX - 48, y + 5, 20, "↑", FullConfigPalette.CONTROL_DARK,
                     GuiHitTest.isInside(mouseX, mouseY, buttonX - 48, y + 5, 20, BUTTON_HEIGHT));
             this.drawSmallButton(context, buttonX - 24, y + 5, 20, "↓", FullConfigPalette.CONTROL_DARK,
                     GuiHitTest.isInside(mouseX, mouseY, buttonX - 24, y + 5, 20, BUTTON_HEIGHT));
-            this.drawSmallButton(context, buttonX, y + 5, 64, "x", FullConfigPalette.ACTION_REMOVE,
-                    GuiHitTest.isInside(mouseX, mouseY, buttonX, y + 5, 64, BUTTON_HEIGHT));
+            this.drawSmallButton(context, buttonX, y + 5, 22, "x", FullConfigPalette.ACTION_REMOVE,
+                    GuiHitTest.isInside(mouseX, mouseY, buttonX, y + 5, 22, BUTTON_HEIGHT));
         }
         this.drawScrollBar(context, this.filteredQuickMessages.size());
     }
 
     private void drawAllConfigRow(GuiContext context, ConfigIndexEntry entry, int visibleIndex, int mouseX,
             int mouseY) {
-        int x = MARGIN;
+        int x = contentLeft();
         int y = this.getListTop() + visibleIndex * (ROW_HEIGHT + ROW_GAP);
-        int width = this.width - MARGIN * 2;
-        int buttonX = x + width - 76;
+        int width = pageWidth() - MARGIN * 2;
+        int buttonX = x + width - 32;
         boolean selected = this.isInSelectedGroup(entry);
         boolean hovered = GuiHitTest.isInside(mouseX, mouseY, x, y, width, ROW_HEIGHT);
-        String meta = entry.modName() + " / " + entry.groupName() + " / " + entry.manualId();
-
+        String meta = entry.modName().equals(entry.groupName()) ? entry.modName()
+                : entry.modName() + " · " + entry.groupName();
+        int labelWidth = buttonX - x - (selected ? 64 : 16);
         this.drawRowBase(context, x, y, width, hovered, selected);
-        this.drawString(context, fitText(entry.displayName(), buttonX - x - 16), x + 8, y + 6, COLOR_TEXT);
-        this.drawString(context, fitText(meta, buttonX - x - 16), x + 8, y + 18, COLOR_MUTED);
+        drawHighlighted(context, entry.displayName(), x + 8, y + 6, labelWidth, COLOR_TEXT, false);
+        drawHighlighted(context, meta, x + 8, y + 18, labelWidth, COLOR_MUTED, false);
         if (selected) {
             this.drawSmallButton(context, buttonX - 48, y + 5, 20, "↑", FullConfigPalette.CONTROL_DARK,
                     GuiHitTest.isInside(mouseX, mouseY, buttonX - 48, y + 5, 20, BUTTON_HEIGHT));
             this.drawSmallButton(context, buttonX - 24, y + 5, 20, "↓", FullConfigPalette.CONTROL_DARK,
                     GuiHitTest.isInside(mouseX, mouseY, buttonX - 24, y + 5, 20, BUTTON_HEIGHT));
         }
-        this.drawSmallButton(context, buttonX, y + 5, 64, selected ? "-" : "+", selected
-                        ? FullConfigPalette.ACTION_REMOVE : FullConfigPalette.ACTION_ADD,
-                GuiHitTest.isInside(mouseX, mouseY, buttonX, y + 5, 64, BUTTON_HEIGHT));
+        boolean overAction = GuiHitTest.isInside(mouseX, mouseY, buttonX, y + 5, 22, BUTTON_HEIGHT);
+        if (selected && !overAction) {
+            HoloPanelVisuals.check(context, buttonX + 11, y + 15, COLOR_ACCENT);
+        } else {
+            if (overAction) RenderUtils.drawRect(context, buttonX, y + 5, 22, BUTTON_HEIGHT,
+                    selected ? FullConfigPalette.ACTION_REMOVE : FullConfigPalette.CONTROL_DARK);
+            int color = overAction ? COLOR_TEXT : COLOR_MUTED;
+            RenderUtils.drawRect(context, buttonX + 7, y + 14, 8, 2, color);
+            if (!selected) RenderUtils.drawRect(context, buttonX + 10, y + 11, 2, 8, color);
+        }
+    }
+
+    private void drawHighlighted(GuiContext ctx, String text, int x, int y, int maxWidth, int color, boolean variables) {
+        String visible = fitText(text, maxWidth);
+        String query = getSearchText();
+        int start = 0;
+        int index = 0;
+        while (index < visible.length()) {
+            int end = -1;
+            if (variables && visible.startsWith("${", index)) {
+                end = visible.indexOf('}', index + 2) + 1;
+            }
+            if (!query.isEmpty() && visible.regionMatches(true, index, query, 0, query.length())) {
+                end = Math.max(end, index + query.length());
+            }
+            if (end <= index) {
+                index++;
+                continue;
+            }
+            String prefix = visible.substring(start, index);
+            String match = visible.substring(index, end);
+            ctx.drawString(font, prefix, x, y, color, false);
+            x += font.width(prefix);
+            ctx.drawString(font, match, x, y, COLOR_ACCENT, false);
+            x += font.width(match);
+            start = index = end;
+        }
+        ctx.drawString(font, visible.substring(start), x, y, color, false);
+    }
+
+    private void drawRowTip(GuiContext ctx, int mx, int my) {
+        if (isOpenFilterDropdownAt(mx, my) || (modSwitchWidget != null && modSwitchWidget.isMouseOver(mx, my))) {
+            tip.ready(null);
+            return;
+        }
+        int index = getRowIndexAt(mx, my, getCurrentRowCount());
+        if (index < 0 || mx >= width - MARGIN - 80) {
+            tip.ready(null);
+            return;
+        }
+        if (tab == ConfigGuiTab.QUICK_MESSAGES) {
+            QuickMessage message = filteredQuickMessages.get(index);
+            if (tip.ready(message)) tip.draw(ctx, font, width, height, mx, my, QuickMessageSender.preview(message.content()));
+            return;
+        }
+        ConfigIndexEntry entry = tab == ConfigGuiTab.ALL_CONFIGS ? filteredConfigs.get(index) : null;
+        IConfigBase config = entry == null ? filteredGenericConfigs.get(index) : entry.config();
+        if (!tip.ready(config)) return;
+        StringBuilder description = new StringBuilder(config.getConfigGuiDisplayName());
+        if (entry != null) description.append('\n').append(entry.manualId());
+        String comment = config.getComment();
+        if (comment != null && !comment.isBlank()) description.append('\n').append(comment);
+        if (config instanceof IStringRepresentable value) {
+            description.append('\n').append(StringUtils.translate("fast-masa-config.gui.full.values",
+                    value.getStringValue(), value.getDefaultStringValue()));
+        }
+        tip.draw(ctx, font, width, height, mx, my, description.toString());
     }
 
     /** 搜索框的 textFields 注册；数值编辑的 clearTextFields 会连带清掉它，清完后调用本方法补回。 */
@@ -840,36 +1040,44 @@ public final class FastMasaConfigGui extends GuiBase implements IKeybindConfigGu
 
     private void drawSearchSuggestion(GuiContext context) {
         if (this.searchField != null && !this.searchFieldFocused && this.searchField.getValue().isBlank()) {
-            this.drawString(context, StringUtils.translate("fast-masa-config.gui.full.search"), MARGIN + 4,
+            this.drawString(context, StringUtils.translate("fast-masa-config.gui.full.search"), contentLeft() + 4,
                     this.getSearchY() + 5, COLOR_MUTED);
         }
         if (this.groupNameField != null && !this.groupNameFieldFocused && this.groupNameField.getValue().isBlank()) {
             int y = this.getGroupNameFieldY();
-            this.drawString(context, StringUtils.translate("fast-masa-config.gui.groups.name"), MARGIN + 4,
+            this.drawString(context, StringUtils.translate("fast-masa-config.gui.groups.name"), contentLeft() + 4,
                     y + 5, COLOR_MUTED);
         }
         if (this.quickMessageLabelField != null && !this.quickMessageLabelFieldFocused
                 && this.quickMessageLabelField.getValue().isBlank()) {
-            this.drawString(context, StringUtils.translate("fast-masa-config.gui.quick_messages.label"), MARGIN + 4,
+            String label = StringUtils.translate("fast-masa-config.gui.quick_messages.label");
+            this.drawString(context, fitText(label, messageEditor.labelWidth() - 8), contentLeft() + 4,
                     this.getQuickMessageEditorY() + 5, COLOR_MUTED);
         }
         if (this.quickMessageContentField != null && !this.quickMessageContentFieldFocused
                 && this.quickMessageContentField.getValue().isBlank()) {
-            this.drawString(context, StringUtils.translate("fast-masa-config.gui.quick_messages.content"), MARGIN + 4,
-                    this.getQuickMessageEditorY() + BUTTON_HEIGHT + 4 + 5, COLOR_MUTED);
+            String content = StringUtils.translate("fast-masa-config.gui.quick_messages.content");
+            this.drawString(context, fitText(content, messageEditor.contentWidth() - 8), messageEditor.contentX() + 4,
+                    messageEditor.contentY() + 5, COLOR_MUTED);
         }
-        if (this.tab == ConfigGuiTab.QUICK_MESSAGES) {
-            String variables = StringUtils.translate("fast-masa-config.gui.quick_messages.variables");
-            int y = this.getQuickMessageVariablesY();
-            for (String line : variables.split("\\n", -1)) {
-                this.drawString(context, fitText(line, this.width - MARGIN * 2), MARGIN, y, COLOR_MUTED);
-                y += this.font.lineHeight + 2;
-            }
+        if (tab == ConfigGuiTab.QUICK_MESSAGES && quickMessageContentField != null) {
+            String text = quickMessageContentField.getValue();
+            String result = QuickMessageSender.preview(text);
+            int limit = QuickMessageSender.lengthLimit(result);
+            String count = result.length() + " / " + limit;
+            int x = contentLeft();
+            int y = messageEditor.previewY();
+            int right = width - MARGIN - font.width(count);
+            String preview = mc.player == null && text.contains("${")
+                    ? StringUtils.translate("fast-masa-config.gui.quick_messages.enter_world")
+                    : StringUtils.translate("fast-masa-config.gui.quick_messages.preview") + "  " + result;
+            context.drawString(font, fitText(preview, right - x - 8), x, y, COLOR_MUTED, false);
+            context.drawString(font, count, right, y, result.length() > limit ? 0xFFFF828B : COLOR_ACCENT, false);
         }
     }
 
     private boolean isSearchFieldHit(int mouseX, int mouseY) {
-        return this.searchField != null && GuiHitTest.isInside(mouseX, mouseY, MARGIN, this.getSearchY(),
+        return this.searchField != null && GuiHitTest.isInside(mouseX, mouseY, contentLeft(), this.getSearchY(),
                 this.searchFieldWidth, 18);
     }
 
@@ -878,21 +1086,21 @@ public final class FastMasaConfigGui extends GuiBase implements IKeybindConfigGu
             return false;
         }
         int y = this.getGroupNameFieldY();
-        return GuiHitTest.isInside(mouseX, mouseY, MARGIN, y, this.groupNameFieldWidth, 18);
+        return GuiHitTest.isInside(mouseX, mouseY, contentLeft(), y, this.groupNameFieldWidth, 18);
     }
 
     private boolean isQuickMessageLabelFieldHit(int mouseX, int mouseY) {
-        return this.quickMessageLabelField != null && GuiHitTest.isInside(mouseX, mouseY, MARGIN,
-                this.getQuickMessageEditorY(), this.quickMessageLabelFieldWidth, 18);
+        return this.quickMessageLabelField != null && GuiHitTest.isInside(mouseX, mouseY, contentLeft(),
+                this.getQuickMessageEditorY(), messageEditor.labelWidth(), 18);
     }
 
     private boolean isQuickMessageContentFieldHit(int mouseX, int mouseY) {
-        return this.quickMessageContentField != null && GuiHitTest.isInside(mouseX, mouseY, MARGIN,
-                this.getQuickMessageEditorY() + BUTTON_HEIGHT + 4, this.quickMessageContentFieldWidth, 18);
+        return this.quickMessageContentField != null && GuiHitTest.isInside(mouseX, mouseY, messageEditor.contentX(),
+                messageEditor.contentY(), messageEditor.contentWidth(), 18);
     }
 
     private void drawEmptyText(GuiContext context, String text) {
-        this.drawString(context, fitText(text, this.width - MARGIN * 2 - 16), MARGIN + 8, this.getListTop() + 12,
+        this.drawString(context, fitText(text, pageWidth() - MARGIN * 2 - 16), contentLeft() + 8, this.getListTop() + 12,
                 COLOR_MUTED);
     }
 
@@ -925,10 +1133,7 @@ public final class FastMasaConfigGui extends GuiBase implements IKeybindConfigGu
             boolean hovered) {
         RenderUtils.drawRect(context, x, y, width, BUTTON_HEIGHT, hovered ? lighten(color) : color);
         int border = hovered ? FullConfigPalette.BORDER_HOVER : COLOR_BORDER;
-        RenderUtils.drawRect(context, x, y, width, 1, border);
-        RenderUtils.drawRect(context, x, y + BUTTON_HEIGHT - 1, width, 1, border);
-        RenderUtils.drawRect(context, x, y, 1, BUTTON_HEIGHT, border);
-        RenderUtils.drawRect(context, x + width - 1, y, 1, BUTTON_HEIGHT, border);
+        HoloPanelVisuals.drawBorder(context, x, y, width, BUTTON_HEIGHT, border);
         int textX = x + (width - this.getStringWidth(text)) / 2;
         int textColor = color == COLOR_ACCENT || color == FullConfigPalette.ACTION_ADD
                 || color == FullConfigPalette.ACTION_REMOVE ? 0xFFFFFFFF : COLOR_TEXT;
@@ -1004,7 +1209,7 @@ public final class FastMasaConfigGui extends GuiBase implements IKeybindConfigGu
                 return true;
             }
         } else if (config instanceof IConfigInteger || config instanceof IConfigDouble) {
-            NumericControlLayout layout = NumericControlLayout.calculate(this.width);
+            NumericControlLayout layout = numericLayout();
             boolean clickedValueBox = GuiHitTest.isInside(mouseX, mouseY, layout.valueX(), y, layout.valueWidth(),
                     BUTTON_HEIGHT);
             if (this.editingValueConfig != null && this.editingValueConfig != config) {
@@ -1070,10 +1275,10 @@ public final class FastMasaConfigGui extends GuiBase implements IKeybindConfigGu
         }
 
         ConfigIndexEntry entry = this.filteredConfigs.get(index);
-        int x = MARGIN;
-        int width = this.width - MARGIN * 2;
+        int x = contentLeft();
+        int width = pageWidth() - MARGIN * 2;
         int rowY = this.getListTop() + (index - this.scrollOffset) * (ROW_HEIGHT + ROW_GAP) + 5;
-        int buttonX = x + width - 76;
+        int buttonX = x + width - 32;
 
         if (this.isInSelectedGroup(entry)) {
             int itemIndex = this.getSelectedGroupItemIndex(entry);
@@ -1092,7 +1297,7 @@ public final class FastMasaConfigGui extends GuiBase implements IKeybindConfigGu
             }
         }
 
-        if (GuiHitTest.isInside(mouseX, mouseY, buttonX, rowY, 64, BUTTON_HEIGHT)) {
+        if (GuiHitTest.isInside(mouseX, mouseY, buttonX, rowY, 22, BUTTON_HEIGHT)) {
             ConfigGroup selected = this.getSelectedGroup();
             if (selected == null) {
                 return true;
@@ -1122,10 +1327,10 @@ public final class FastMasaConfigGui extends GuiBase implements IKeybindConfigGu
         }
         QuickMessageGroup group = this.getSelectedQuickMessageGroup();
         QuickMessage message = this.filteredQuickMessages.get(index);
-        int x = MARGIN;
-        int width = this.width - MARGIN * 2;
+        int x = contentLeft();
+        int width = pageWidth() - MARGIN * 2;
         int rowY = this.getListTop() + (index - this.scrollOffset) * (ROW_HEIGHT + ROW_GAP) + 5;
-        int buttonX = x + width - 76;
+        int buttonX = x + width - 32;
         if (GuiHitTest.isInside(mouseX, mouseY, buttonX - 48, rowY, 20, BUTTON_HEIGHT)) {
             int itemIndex = group == null ? -1 : group.messages().indexOf(message);
             if (itemIndex >= 0 && QuickMessageStore.moveMessage(group.id(), itemIndex, -1)) {
@@ -1140,7 +1345,7 @@ public final class FastMasaConfigGui extends GuiBase implements IKeybindConfigGu
             }
             return true;
         }
-        if (GuiHitTest.isInside(mouseX, mouseY, buttonX, rowY, 64, BUTTON_HEIGHT)) {
+        if (GuiHitTest.isInside(mouseX, mouseY, buttonX, rowY, 22, BUTTON_HEIGHT)) {
             int itemIndex = group == null ? -1 : group.messages().indexOf(message);
             if (itemIndex >= 0 && QuickMessageStore.removeMessage(group.id(), itemIndex)) {
                 this.clearQuickMessageEditor();
@@ -1161,8 +1366,8 @@ public final class FastMasaConfigGui extends GuiBase implements IKeybindConfigGu
     private boolean handleQuickMessageGroupAction(int mouseX, int mouseY) {
         int actionY = this.getQuickMessageControlsY();
         int selectorWidth = this.getGroupSelectorWidth();
-        int actionX = MARGIN + selectorWidth + 4;
-        if (GuiHitTest.isInside(mouseX, mouseY, MARGIN, actionY, selectorWidth, BUTTON_HEIGHT)) {
+        int actionX = contentLeft() + selectorWidth + 4;
+        if (GuiHitTest.isInside(mouseX, mouseY, contentLeft(), actionY, selectorWidth, BUTTON_HEIGHT)) {
             this.selectNextQuickMessageGroup();
             return true;
         }
@@ -1212,8 +1417,8 @@ public final class FastMasaConfigGui extends GuiBase implements IKeybindConfigGu
     private boolean handleAllConfigsGroupAction(int mouseX, int mouseY) {
         int actionY = this.getGroupControlsY();
         int selectorWidth = this.getGroupSelectorWidth();
-        int actionX = MARGIN + selectorWidth + 4;
-        if (GuiHitTest.isInside(mouseX, mouseY, MARGIN, actionY, selectorWidth, BUTTON_HEIGHT)) {
+        int actionX = contentLeft() + selectorWidth + 4;
+        if (GuiHitTest.isInside(mouseX, mouseY, contentLeft(), actionY, selectorWidth, BUTTON_HEIGHT)) {
             this.selectNextTargetGroup();
             return true;
         }
@@ -1275,15 +1480,15 @@ public final class FastMasaConfigGui extends GuiBase implements IKeybindConfigGu
 
     private void createAllConfigsGroupControls() {
         int controlsY = this.getGroupControlsY();
-        GroupActionLayout actionLayout = GroupActionLayout.calculate(this.width);
+        GroupActionLayout actionLayout = GroupActionLayout.calculate(pageWidth());
         int selectorWidth = actionLayout.selectorWidth();
-        int actionX = actionLayout.actionX();
+        int actionX = sidebar + actionLayout.actionX();
         ConfigGroup selected = this.getSelectedGroup();
         String targetLabel = StringUtils.translate("fast-masa-config.gui.group.target")
                 + (selected == null ? StringUtils.translate("fast-masa-config.gui.group.none") : selected.name());
-        this.addButton(new ButtonGeneric(MARGIN, controlsY, selectorWidth, BUTTON_HEIGHT, targetLabel),
+        this.addButton(new PageButton(contentLeft(), controlsY, selectorWidth, BUTTON_HEIGHT, targetLabel),
                 (button, mouseButton) -> this.selectNextTargetGroup());
-        this.addButton(new ButtonGeneric(actionX, controlsY, 30, BUTTON_HEIGHT,
+        this.addButton(new PageButton(actionX, controlsY, 30, BUTTON_HEIGHT,
                 StringUtils.translate(selected != null && selected.hidden() ? "fast-masa-config.gui.group.show"
                         : "fast-masa-config.gui.group.hide")), (button, mouseButton) -> {
                     ConfigGroup current = this.getSelectedGroup();
@@ -1292,7 +1497,7 @@ public final class FastMasaConfigGui extends GuiBase implements IKeybindConfigGu
                         this.initGui();
                     }
                 });
-        ButtonGeneric deleteButton = new ButtonGeneric(actionX + 34, controlsY, 30, BUTTON_HEIGHT, "x");
+        ButtonGeneric deleteButton = new PageButton(actionX + 34, controlsY, 30, BUTTON_HEIGHT, "x");
         deleteButton.setHoverStrings("fast-masa-config.gui.group.delete");
         deleteButton.setEnabled(selected != null && !selected.system());
         this.addButton(deleteButton, (button, mouseButton) -> {
@@ -1303,24 +1508,24 @@ public final class FastMasaConfigGui extends GuiBase implements IKeybindConfigGu
                 this.initGui();
             }
         });
-        ButtonGeneric moveGroupUpButton = new ButtonGeneric(actionX + 68, controlsY, 24, BUTTON_HEIGHT, "↑");
+        ButtonGeneric moveGroupUpButton = new PageButton(actionX + 68, controlsY, 24, BUTTON_HEIGHT, "↑");
         moveGroupUpButton.setHoverStrings("fast-masa-config.gui.group.move_up");
         this.addButton(moveGroupUpButton, (button, mouseButton) -> this.moveSelectedGroup(-1));
-        ButtonGeneric moveGroupDownButton = new ButtonGeneric(actionX + 96, controlsY, 24, BUTTON_HEIGHT, "↓");
+        ButtonGeneric moveGroupDownButton = new PageButton(actionX + 96, controlsY, 24, BUTTON_HEIGHT, "↓");
         moveGroupDownButton.setHoverStrings("fast-masa-config.gui.group.move_down");
         this.addButton(moveGroupDownButton, (button, mouseButton) -> this.moveSelectedGroup(1));
 
         int nameY = controlsY + BUTTON_HEIGHT + 4;
-        int nameWidth = Math.max(60, this.width - MARGIN * 2 - 68);
-        this.groupNameField = new GuiTextFieldGeneric(MARGIN, nameY, nameWidth, 18, this.font);
+        int nameWidth = Math.max(60, pageWidth() - MARGIN * 2 - 68);
+        this.groupNameField = new GuiTextFieldGeneric(contentLeft(), nameY, nameWidth, 18, this.font);
         this.groupNameFieldWidth = nameWidth;
         this.groupNameField.setMaxLength(128);
         this.groupNameField.setSuggestion("");
         this.addTextField(this.groupNameField, field -> true);
-        ButtonGeneric createButton = new ButtonGeneric(MARGIN + nameWidth + 4, nameY - 1, 30, BUTTON_HEIGHT, "+");
+        ButtonGeneric createButton = new PageButton(contentLeft() + nameWidth + 4, nameY - 1, 30, BUTTON_HEIGHT, "+");
         createButton.setHoverStrings("fast-masa-config.gui.group.create");
         this.addButton(createButton, (button, mouseButton) -> this.createGroup());
-        ButtonGeneric renameButton = new ButtonGeneric(MARGIN + nameWidth + 38, nameY - 1, 30, BUTTON_HEIGHT,
+        ButtonGeneric renameButton = new PageButton(contentLeft() + nameWidth + 38, nameY - 1, 30, BUTTON_HEIGHT,
                 StringUtils.translate("fast-masa-config.gui.group.rename.compact"));
         renameButton.setHoverStrings("fast-masa-config.gui.group.rename");
         renameButton.setEnabled(selected != null && !selected.system());
@@ -1329,15 +1534,15 @@ public final class FastMasaConfigGui extends GuiBase implements IKeybindConfigGu
 
     private void createQuickMessageControls() {
         int controlsY = this.getQuickMessageControlsY();
-        GroupActionLayout actionLayout = GroupActionLayout.calculate(this.width);
+        GroupActionLayout actionLayout = GroupActionLayout.calculate(pageWidth());
         int selectorWidth = actionLayout.selectorWidth();
-        int actionX = actionLayout.actionX();
+        int actionX = sidebar + actionLayout.actionX();
         QuickMessageGroup selected = this.getSelectedQuickMessageGroup();
         String targetLabel = StringUtils.translate("fast-masa-config.gui.quick_messages.group")
                 + (selected == null ? StringUtils.translate("fast-masa-config.gui.group.none") : selected.name());
-        this.addButton(new ButtonGeneric(MARGIN, controlsY, selectorWidth, BUTTON_HEIGHT, targetLabel),
+        this.addButton(new PageButton(contentLeft(), controlsY, selectorWidth, BUTTON_HEIGHT, targetLabel),
                 (button, mouseButton) -> this.selectNextQuickMessageGroup());
-        this.addButton(new ButtonGeneric(actionX, controlsY, 30, BUTTON_HEIGHT,
+        this.addButton(new PageButton(actionX, controlsY, 30, BUTTON_HEIGHT,
                 StringUtils.translate(selected != null && selected.hidden() ? "fast-masa-config.gui.group.show"
                         : "fast-masa-config.gui.group.hide")), (button, mouseButton) -> {
                     QuickMessageGroup current = this.getSelectedQuickMessageGroup();
@@ -1346,7 +1551,8 @@ public final class FastMasaConfigGui extends GuiBase implements IKeybindConfigGu
                         this.initGui();
                     }
                 });
-        ButtonGeneric deleteButton = new ButtonGeneric(actionX + 34, controlsY, 30, BUTTON_HEIGHT, "x");
+        ButtonGeneric deleteButton = new PageButton(actionX + 34, controlsY, 30, BUTTON_HEIGHT, "x");
+        deleteButton.setHoverStrings("fast-masa-config.gui.group.delete");
         deleteButton.setEnabled(selected != null);
         this.addButton(deleteButton, (button, mouseButton) -> {
             QuickMessageGroup current = this.getSelectedQuickMessageGroup();
@@ -1357,45 +1563,49 @@ public final class FastMasaConfigGui extends GuiBase implements IKeybindConfigGu
                 this.initGui();
             }
         });
-        ButtonGeneric moveUp = new ButtonGeneric(actionX + 68, controlsY, 24, BUTTON_HEIGHT, "↑");
-        ButtonGeneric moveDown = new ButtonGeneric(actionX + 96, controlsY, 24, BUTTON_HEIGHT, "↓");
+        ButtonGeneric moveUp = new PageButton(actionX + 68, controlsY, 24, BUTTON_HEIGHT, "↑");
+        ButtonGeneric moveDown = new PageButton(actionX + 96, controlsY, 24, BUTTON_HEIGHT, "↓");
+        moveUp.setHoverStrings("fast-masa-config.gui.group.move_up");
+        moveDown.setHoverStrings("fast-masa-config.gui.group.move_down");
         this.addButton(moveUp, (button, mouseButton) -> this.moveSelectedQuickMessageGroup(-1));
         this.addButton(moveDown, (button, mouseButton) -> this.moveSelectedQuickMessageGroup(1));
 
         int nameY = controlsY + BUTTON_HEIGHT + 4;
-        int nameWidth = Math.max(60, this.width - MARGIN * 2 - 68);
-        this.groupNameField = new GuiTextFieldGeneric(MARGIN, nameY, nameWidth, 18, this.font);
+        int nameWidth = Math.max(60, pageWidth() - MARGIN * 2 - 68);
+        this.groupNameField = new GuiTextFieldGeneric(contentLeft(), nameY, nameWidth, 18, this.font);
         this.groupNameFieldWidth = nameWidth;
         this.groupNameField.setMaxLength(128);
         this.addTextField(this.groupNameField, field -> true);
-        ButtonGeneric createButton = new ButtonGeneric(MARGIN + nameWidth + 4, nameY - 1, 30, BUTTON_HEIGHT, "+");
+        ButtonGeneric createButton = new PageButton(contentLeft() + nameWidth + 4, nameY - 1, 30, BUTTON_HEIGHT, "+");
         createButton.setHoverStrings("fast-masa-config.gui.group.create");
         this.addButton(createButton, (button, mouseButton) -> this.createQuickMessageGroup());
-        ButtonGeneric renameButton = new ButtonGeneric(MARGIN + nameWidth + 38, nameY - 1, 30, BUTTON_HEIGHT,
+        ButtonGeneric renameButton = new PageButton(contentLeft() + nameWidth + 38, nameY - 1, 30, BUTTON_HEIGHT,
                 StringUtils.translate("fast-masa-config.gui.group.rename.compact"));
         renameButton.setHoverStrings("fast-masa-config.gui.group.rename");
+        renameButton.setEnabled(selected != null);
         this.addButton(renameButton, (button, mouseButton) -> this.renameSelectedQuickMessageGroup());
 
         int editorY = this.getQuickMessageEditorY();
-        // 消息内容通常比配置项名称长，编辑器始终使用整行宽度，操作按钮放在下一行。
-        int editorWidth = Math.max(80, this.width - MARGIN * 2);
-        this.quickMessageLabelField = new GuiTextFieldGeneric(MARGIN, editorY, editorWidth, 18, this.font);
-        this.quickMessageLabelFieldWidth = editorWidth;
+        messageEditor = FullConfigPageLayout.messageEditor(contentLeft(), editorY, pageWidth() - MARGIN * 2, height);
+        this.quickMessageLabelField = new GuiTextFieldGeneric(contentLeft(), editorY, messageEditor.labelWidth(), 18,
+                this.font);
         this.quickMessageLabelField.setMaxLength(Integer.MAX_VALUE);
         this.addTextField(this.quickMessageLabelField, field -> true);
-        this.quickMessageContentField = new GuiTextFieldGeneric(MARGIN, editorY + BUTTON_HEIGHT + 4, editorWidth, 18,
-                this.font);
-        this.quickMessageContentFieldWidth = editorWidth;
+        this.quickMessageContentField = new GuiTextFieldGeneric(messageEditor.contentX(), messageEditor.contentY(),
+                messageEditor.contentWidth(), 18, this.font);
         this.quickMessageContentField.setMaxLength(Integer.MAX_VALUE);
         this.addTextField(this.quickMessageContentField, field -> true);
-        int editorActionX = MARGIN;
-        int editorActionY = this.getQuickMessageActionY();
-        ButtonGeneric saveButton = new ButtonGeneric(editorActionX, editorActionY, 64, BUTTON_HEIGHT,
+        int editorActionX = contentLeft();
+        int editorActionY = messageEditor.actionY();
+        ButtonGeneric saveButton = new PageButton(editorActionX, editorActionY, 64, BUTTON_HEIGHT,
                 StringUtils.translate("fast-masa-config.gui.quick_messages.save"));
         this.addButton(saveButton, (button, mouseButton) -> this.saveQuickMessage());
-        ButtonGeneric clearButton = new ButtonGeneric(editorActionX + 68, editorActionY, 64,
+        ButtonGeneric clearButton = new PageButton(editorActionX + 68, editorActionY, 64,
                 BUTTON_HEIGHT, StringUtils.translate("fast-masa-config.gui.quick_messages.clear"));
         this.addButton(clearButton, (button, mouseButton) -> this.clearQuickMessageEditor());
+        ButtonGeneric help = new PageButton(editorActionX + 136, editorActionY, 64, BUTTON_HEIGHT,
+                StringUtils.translate("fast-masa-config.gui.quick_messages.help"));
+        this.addButton(help, (button, mouseButton) -> variableHelpOpen = true);
     }
 
     private void createQuickMessageGroup() {
@@ -1549,17 +1759,15 @@ public final class FastMasaConfigGui extends GuiBase implements IKeybindConfigGu
     }
 
     private int getVisibleRows() {
-        int bottom = this.height - 18;
-        int top = this.getListTop();
-        return FullConfigListLayout.visibleRows(this.height, top);
+        return FullConfigListLayout.visibleRows(this.height, this.getListTop());
     }
 
     private boolean isInsideList(int mouseX, int mouseY) {
-        return FullConfigListLayout.containsListPoint(mouseX, mouseY, this.width, this.height, this.getListTop());
+        return FullConfigListLayout.containsListPoint(mouseX - sidebar, mouseY, pageWidth(), this.height, this.getListTop());
     }
 
     private boolean isCompactFilterLayout() {
-        return this.width <= 420;
+        return pageWidth() <= 465;
     }
 
     private int getListTop() {
@@ -1567,22 +1775,21 @@ public final class FastMasaConfigGui extends GuiBase implements IKeybindConfigGu
             return this.getGroupControlsY() + BUTTON_HEIGHT * 2 + 8;
         }
         if (tab == ConfigGuiTab.QUICK_MESSAGES) {
-            return this.getQuickMessageListTop();
+            return messageEditor.listTop();
         }
-        return tab != ConfigGuiTab.GENERIC && filterControlsWrap(this.width)
-                ? this.getSearchY() + BUTTON_HEIGHT * 2 + 8 : this.getSearchY() + BUTTON_HEIGHT + 6;
+        return this.getSearchY() + BUTTON_HEIGHT + 6;
     }
 
     private int getGroupControlsY() {
-        return this.getSearchY() + BUTTON_HEIGHT + 4 + (filterControlsWrap(this.width) ? BUTTON_HEIGHT + 4 : 0);
+        return this.getSearchY() + BUTTON_HEIGHT + 4 + (filterControlsWrap(pageWidth()) ? BUTTON_HEIGHT + 4 : 0);
     }
 
     static boolean filterControlsWrap(int screenWidth) {
-        return screenWidth < 290;
+        return screenWidth < MARGIN * 2 + 80 + 3 * (60 + 6);
     }
 
     private int getGroupSelectorWidth() {
-        return GroupActionLayout.calculate(this.width).selectorWidth();
+        return GroupActionLayout.calculate(pageWidth()).selectorWidth();
     }
 
     static record GroupActionLayout(int selectorWidth, int actionX, int rightEdge) {
@@ -1667,26 +1874,19 @@ public final class FastMasaConfigGui extends GuiBase implements IKeybindConfigGu
         return this.getQuickMessageControlsY() + BUTTON_HEIGHT * 2 + 8;
     }
 
-    private int getQuickMessageListTop() {
-        return this.getQuickMessageActionY() + BUTTON_HEIGHT + 10;
-    }
-
-    private int getQuickMessageVariablesY() {
-        return this.getQuickMessageEditorY() + BUTTON_HEIGHT * 2 + 10;
-    }
-
-    private int getQuickMessageActionY() {
-        int lineCount = StringUtils.translate("fast-masa-config.gui.quick_messages.variables").split("\\n", -1).length;
-        return this.getQuickMessageVariablesY() + lineCount * (this.font.lineHeight + 2) + 14;
-    }
-
     private int getRowIndexAt(int mouseX, int mouseY, int rowCount) {
-        return FullConfigListLayout.rowIndexAt(mouseX, mouseY, this.width, this.height, this.getListTop(),
+        return FullConfigListLayout.rowIndexAt(mouseX - sidebar, mouseY, pageWidth(), this.height, this.getListTop(),
                 this.scrollOffset, rowCount);
     }
 
+    private NumericControlLayout numericLayout() {
+        var local = NumericControlLayout.calculate(pageWidth());
+        return new NumericControlLayout(sidebar + local.valueX(), local.valueWidth(), sidebar + local.sliderX(),
+                local.sliderWidth(), sidebar + local.resetX(), local.resetWidth());
+    }
+
     private int getControlX() {
-        return Math.max(MARGIN + 120, this.width - MARGIN - 184);
+        return Math.max(contentLeft() + 120, this.width - MARGIN - 184);
     }
 
     private FullConfigPageLayout.TabStrip getTabStrip() {
@@ -1714,7 +1914,7 @@ public final class FastMasaConfigGui extends GuiBase implements IKeybindConfigGu
     }
 
     private int getSearchY() {
-        return this.getTabStrip().contentTop();
+        return sidebar > 0 ? FullConfigPageLayout.NAV_TOP : this.getTabStrip().contentTop();
     }
 
     private String getFilterButtonText() {
@@ -1918,7 +2118,7 @@ public final class FastMasaConfigGui extends GuiBase implements IKeybindConfigGu
     }
 
     private void applyNumericSliderValue(IConfigBase config, int mouseX) {
-        this.applyNumericSliderValue(config, mouseX, NumericControlLayout.calculate(this.width));
+        this.applyNumericSliderValue(config, mouseX, numericLayout());
     }
 
     private void applyNumericSliderValue(IConfigBase config, int mouseX, NumericControlLayout layout) {
@@ -2031,6 +2231,30 @@ public final class FastMasaConfigGui extends GuiBase implements IKeybindConfigGu
         private FilterMode next() {
             FilterMode[] values = values();
             return values[(this.ordinal() + 1) % values.length];
+        }
+    }
+
+    private final class PageButton extends ButtonGeneric {
+        private boolean activeTab;
+
+        PageButton(int x, int y, int width, int height, String label) {
+            super(x, y, width, height, label);
+        }
+
+        @Override
+        public void render(GuiContext ctx, int mouseX, int mouseY, boolean selected) {
+            if (!visible) return;
+            hovered = enabled && GuiHitTest.isInside(mouseX, mouseY, x, y, width, height);
+            String label = fitText(displayString, width - 6);
+            if (enabled) {
+                drawSmallButton(ctx, x, y, width, label, FullConfigPalette.CONTROL_DARK, hovered);
+                return;
+            }
+            int surface = activeTab ? FullConfigPalette.MODULE_BACKGROUND : FullConfigPalette.ROW;
+            RenderUtils.drawRect(ctx, x, y, width, height, surface);
+            if (activeTab) RenderUtils.drawRect(ctx, x, y + height - 2, width, 2, COLOR_ACCENT);
+            int textX = x + (width - getStringWidth(label)) / 2;
+            FastMasaConfigGui.this.drawString(ctx, label, textX, y + 6, activeTab ? COLOR_ACCENT : COLOR_MUTED);
         }
     }
 
