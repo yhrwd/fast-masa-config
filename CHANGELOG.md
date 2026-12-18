@@ -1,10 +1,13 @@
 # Changelog / 更新日志
 
-## Unreleased / 开发版
+## 5.5.1 — 2026-12-18
 
-- Open the panel with `Left Alt + F`. Existing profiles using the plain `Right Shift` default switch automatically.
-- Compact floating rows and sliders, and remove the extra background behind switches on the settings screen.
-- 快捷面板默认键改为 `左 Alt + F`，沿用旧版默认右 Shift 的配置会自动迁移。
+Minecraft 26.1.2 / 26.2 / 26.3
+
+- Press `Left Alt + F` to open the panel. The previous `Right Shift` default migrates automatically. Custom shortcuts are preserved.
+- Floating panels use less space, and switches on the settings screen now sit directly on the row.
+
+- 默认按 `左 Alt + F` 打开快捷面板。旧版默认右 Shift 会自动迁移，自定义快捷键会保留。
 - 缩小浮窗行高和滑条间距，去掉配置页开关外层的底色。
 
 ## 5.5.0 — 2026-12-18

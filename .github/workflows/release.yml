@@ -62,7 +62,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          git for-each-ref --format='%(contents)' "refs/tags/${GITHUB_REF_NAME}" > release-notes.md
+          # On tag pushes checkout can point the local tag directly at the commit.
+          tag_ref="refs/tags/${GITHUB_REF_NAME}"
+          git fetch --no-tags origin "+$tag_ref:$tag_ref"
+          test "$(git rev-parse "$tag_ref^{commit}")" = "$(git rev-parse HEAD)"
+          git for-each-ref --format='%(contents)' "$tag_ref" > release-notes.md
           # Tags created from shell strings may contain literal escaped newlines.
           perl -0pi -e 's/\\\\n/\n/g' release-notes.md
           if [ ! -s release-notes.md ]; then

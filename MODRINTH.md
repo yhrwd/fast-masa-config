@@ -4,7 +4,7 @@ Keep your favorite settings from **Litematica, MiniHUD, Tweakeroo and Item Scrol
 - **Arrange your panel.** Drag the title to move a window, pull either edge to resize it or click the arrow to fold it. Each group remembers its layout.
 - **Quick Messages.** Save chat messages or commands. Preview `${x}, ${y}, ${z}` with your current coordinates before sending.
 
-**Shortcut** — Version 5.5.0 uses **Right Shift**. To use **Left Alt + F**, change **General → Open Quick Config**. The new default in development builds is **Left Alt + F**.
+**Shortcut** — Press **Left Alt + F** in 5.5.1 or later. Change it under **General → Open Quick Config**.
 
 **Client only** · Fabric Loader + Fabric API + MaLiLib. Mod Menu is optional.
 
@@ -16,7 +16,7 @@ Keep your favorite settings from **Litematica, MiniHUD, Tweakeroo and Item Scrol
 - **整理面板**　拖动标题栏移动窗口，拖动左右边缘调整宽度，点击箭头折叠。每个分组都会记住自己的布局。
 - **快捷消息**　保存常用聊天内容或指令。输入 `${x}, ${y}, ${z}` 就能在发送前预览当前坐标。
 
-**快捷键**　5.5.0 默认按 **右 Shift**，可在「通用 → 打开快捷配置」改为 **左 Alt + F**。开发版已默认使用新组合键。
+**快捷键**　从 5.5.1 起，默认按 **左 Alt + F** 打开面板。可在「通用 → 打开快捷配置」修改。
 
 **仅客户端安装**　需要 Fabric Loader、Fabric API 和 MaLiLib，Mod Menu 可选。
 
