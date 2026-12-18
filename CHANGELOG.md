@@ -1,5 +1,12 @@
 # Changelog / 更新日志
 
+## Unreleased / 开发版
+
+- Open the panel with `Left Alt + F`. Existing profiles using the plain `Right Shift` default switch automatically.
+- Compact floating rows and sliders, and remove the extra background behind switches on the settings screen.
+- 快捷面板默认键改为 `左 Alt + F`，沿用旧版默认右 Shift 的配置会自动迁移。
+- 缩小浮窗行高和滑条间距，去掉配置页开关外层的底色。
+
 ## 5.5.0 — 2026-12-18
 
 Minecraft 26.1.2 / 26.2 / 26.3

@@ -30,14 +30,17 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.ToIntFunction;
 
+import static fastui.yure.client.gui.GroupWindowLayout.ROW_HEIGHT;
+import static fastui.yure.client.gui.GroupWindowLayout.ROW_PADDING;
+
 /** 分组浮动窗口。布局、绘制和命中测试共用同一份行模型。 */
 public final class FloatingGroupPanel {
     private static final int TEXT = FastMasaMenuPalette.TEXT;
     private static final int MUTED = FastMasaMenuPalette.MUTED;
     private static final int TRACK = FastMasaMenuPalette.TRACK;
-    private static final int ROW_HEIGHT = 15;
-    private static final int EXPANDED_HEIGHT = 32;
-    private static final int ROW_PADDING = 5;
+    private static final int SLIDER_TOP = ROW_HEIGHT + 1;
+    private static final int SLIDER_HEIGHT = 11;
+    static final int EXPANDED_HEIGHT = SLIDER_TOP + SLIDER_HEIGHT + 1;
     private static final int MIN_CONTENT_WIDTH = 96;
     private static final int EXPANDED_MAX_CONTENT_WIDTH = 158;
     private static final int RESET_WIDTH = 14;
@@ -387,7 +390,7 @@ public final class FloatingGroupPanel {
             GroupWindowHitTest.Bounds expand = model.numeric()
                     ? expandBounds(row)
                     : null;
-            GroupWindowHitTest.Bounds slider = model.numeric() && row.height() >= 29
+            GroupWindowHitTest.Bounds slider = model.numeric() && row.height() >= EXPANDED_HEIGHT
                     ? sliderBounds(row)
                     : null;
             GroupWindowHitTest.Bounds value = model.numeric() ? valueBounds(row) : null;
@@ -422,7 +425,7 @@ public final class FloatingGroupPanel {
             float progress = switches.computeIfAbsent(rowIndex, ignored -> new HoloPanelVisuals.Transition())
                     .update(enabled, HoloPanelVisuals.now(), 100);
             drawMarqueeLabel(context, label, x, y, width, ROW_HEIGHT, width - 32, rowIndex, TEXT);
-            HoloPanelVisuals.drawSwitch(context, x + width - 25, y + 3, progress, accent);
+            HoloPanelVisuals.drawSwitch(context, x + width - 25, y + (ROW_HEIGHT - 9) / 2, progress, accent);
             return;
         }
         var bounds = new GroupWindowLayout.Row(rowIndex, x, y, width, height);
@@ -436,12 +439,13 @@ public final class FloatingGroupPanel {
                     editing && editingValueSelected ? accent : TRACK);
             HoloPanelVisuals.drawBorder(context, value.x(), value.y(), value.width(), value.height(), accent);
         }
-        context.drawString(font, shown, value.x() + value.width() - 2 - font.width(shown), y + 3,
+        context.drawString(font, shown, value.x() + value.width() - 2 - font.width(shown),
+                FloatingTextLayout.centeredTextY(y, ROW_HEIGHT, font.lineHeight),
                 editing ? TEXT : MUTED, false);
         var expand = expandBounds(bounds);
         float open = (height - ROW_HEIGHT) / (float) (EXPANDED_HEIGHT - ROW_HEIGHT);
-        HoloPanelVisuals.chevron(context, expand.x() + expand.width() / 2, y + 7, open, open > 0 ? accent : MUTED);
-        if (height < 29) return;
+        HoloPanelVisuals.chevron(context, expand.x() + expand.width() / 2, y + ROW_HEIGHT / 2, open, open > 0 ? accent : MUTED);
+        if (height < EXPANDED_HEIGHT) return;
         var slider = sliderBounds(bounds);
         int fill = (int) Math.round(slider.width() * ShortcutControl.getSliderRatio(row.shortcut()));
         int thickness = slider.contains(mouseX, mouseY) ? 5 : 3;
@@ -502,12 +506,14 @@ public final class FloatingGroupPanel {
 
     static GroupWindowHitTest.Bounds resetBounds(GroupWindowLayout.Row row) {
         int width = Math.min(RESET_WIDTH, Math.max(0, row.width() - 4));
-        return new GroupWindowHitTest.Bounds(row.x() + Math.max(0, row.width() - width - 4), row.y() + 17, width, 12);
+        return new GroupWindowHitTest.Bounds(row.x() + Math.max(0, row.width() - width - 4),
+                row.y() + SLIDER_TOP, width, SLIDER_HEIGHT);
     }
 
     static GroupWindowHitTest.Bounds sliderBounds(GroupWindowLayout.Row row) {
         int x = row.x() + Math.min(ROW_PADDING, row.width());
-        return new GroupWindowHitTest.Bounds(x, row.y() + 17, Math.max(0, resetBounds(row).x() - x - 3), 11);
+        return new GroupWindowHitTest.Bounds(x, row.y() + SLIDER_TOP,
+                Math.max(0, resetBounds(row).x() - x - 3), SLIDER_HEIGHT);
     }
 
     /** 4x4px 菱形滑块把手。改尺寸时也要同步调整 drawRow() 中的 handleY 和横向 -2px 偏移。 */

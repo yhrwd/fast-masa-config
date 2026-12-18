@@ -26,6 +26,8 @@ public record GroupWindowLayout(
     public static final int HEADER_HEIGHT = 16;
     /** 内容面与每个配置行之间的水平、首尾垂直内边距。 */
     public static final int WINDOW_PADDING = 2;
+    static final int ROW_HEIGHT = 13;
+    static final int ROW_PADDING = 4;
     /** 内容行之间的垂直空白，改它时无需改命中测试，Row 已包含最终坐标。 */
     public static final int ROW_SPACING = 0;
 

@@ -100,7 +100,7 @@ class GroupWindowHitTestTest {
         var controls = new GroupWindowHitTest.ItemControls(0, null, FloatingGroupPanel.sliderBounds(row),
                 FloatingGroupPanel.valueBounds(row), FloatingGroupPanel.resetBounds(row));
         for (var bounds : List.of(controls.slider(), controls.reset())) {
-            var hit = GroupWindowHitTest.hitTest(layout, 15, bounds.x(), bounds.y() - 15, null, List.of(controls));
+            var hit = GroupWindowHitTest.hitTest(layout, 10, bounds.x(), bounds.y() - 10, null, List.of(controls));
             assertEquals(GroupWindowHitTest.Target.NONE, hit.target());
         }
         assertEquals(GroupWindowHitTest.Target.HEADER, GroupWindowHitTest.hitTest(layout, 15,
@@ -144,7 +144,7 @@ class GroupWindowHitTestTest {
 
     @Test
     void numericValueFitsBesideTheLabelAndResetFitsBesideTheSlider() {
-        GroupWindowLayout.Row row = new GroupWindowLayout.Row(0, 40, 60, 196, 32);
+        GroupWindowLayout.Row row = new GroupWindowLayout.Row(0, 40, 60, 196, FloatingGroupPanel.EXPANDED_HEIGHT);
 
         GroupWindowHitTest.Bounds expand = FloatingGroupPanel.expandBounds(row);
         GroupWindowHitTest.Bounds slider = FloatingGroupPanel.sliderBounds(row);

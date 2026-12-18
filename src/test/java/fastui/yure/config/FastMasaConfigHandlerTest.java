@@ -18,6 +18,23 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class FastMasaConfigHandlerTest {
     @Test
+    void onlyMigrateThePlainRightShiftDefaultFromOlderFiles() {
+        JsonObject root = JsonParser.parseString("""
+                {"config_version":4,"Generic":{"openQuickConfig":{"keys":"RIGHT_SHIFT"}}}
+                """).getAsJsonObject();
+        assertTrue(FastMasaConfigHandler.usesLegacyDefaultHotkey(root));
+        JsonObject binding = root.getAsJsonObject("Generic").getAsJsonObject("openQuickConfig");
+        binding.addProperty("keys", "LEFT_CONTROL,G");
+        assertFalse(FastMasaConfigHandler.usesLegacyDefaultHotkey(root));
+        binding.addProperty("keys", "RIGHT_SHIFT");
+        binding.add("settings", new JsonObject());
+        assertFalse(FastMasaConfigHandler.usesLegacyDefaultHotkey(root));
+        binding.remove("settings");
+        root.addProperty("config_version", 5);
+        assertFalse(FastMasaConfigHandler.usesLegacyDefaultHotkey(root));
+    }
+
+    @Test
     void missingQuickMessageGroupsClearsMessagesFromThePreviousLoad() {
         QuickMessageGroup group = QuickMessageStore.createGroup("临时");
         QuickMessageStore.addMessage(group.id(), "", "旧消息");

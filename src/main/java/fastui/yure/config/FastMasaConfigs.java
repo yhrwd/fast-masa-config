@@ -23,9 +23,9 @@ public final class FastMasaConfigs {
                 private static final KeybindSettings QUICK_CONFIG_KEY_SETTINGS = KeybindSettings
                                 .create(KeybindSettings.Context.INGAME, KeyAction.PRESS, true, true, false, true);
 
-                public static final ConfigHotkey OPEN_QUICK_CONFIG = new ConfigHotkey("openQuickConfig", "RIGHT_SHIFT",
+                public static final ConfigHotkey OPEN_QUICK_CONFIG = new ConfigHotkey("openQuickConfig", "LEFT_ALT,F",
                                 QUICK_CONFIG_KEY_SETTINGS,
-                                "Hold this hotkey to show the quick config panel.", "Open Quick Config").apply(GENERIC_KEY);
+                                "Press this hotkey to open the quick config panel.", "Open Quick Config").apply(GENERIC_KEY);
                 public static final ConfigBoolean RELEASE_TO_CLOSE = new ConfigBoolean("releaseToClose", false,
                                 "Close the quick panel when the open hotkey is released.", "Release To Close").apply(GENERIC_KEY);
                 public static final ConfigBoolean CLOSE_ON_INVENTORY_KEY = new ConfigBoolean("closeOnInventoryKey",

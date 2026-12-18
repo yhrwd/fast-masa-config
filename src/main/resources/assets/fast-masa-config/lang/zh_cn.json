@@ -59,7 +59,7 @@
   "fast-masa-config.gui.system.open_full_config": "打开 Fast Masa Config",
   "fast-masa-config.hotkeys.category.quick": "快捷面板",
   "fast-masa-config.config.generic.name.openQuickConfig": "打开快捷配置",
-  "fast-masa-config.config.generic.comment.openQuickConfig": "按住该热键显示快捷配置面板。",
+  "fast-masa-config.config.generic.comment.openQuickConfig": "按下该热键打开快捷配置面板。",
   "fast-masa-config.config.generic.prettyName.openQuickConfig": "打开快捷配置",
   "fast-masa-config.config.generic.name.releaseToClose": "松开关闭",
   "fast-masa-config.config.generic.comment.releaseToClose": "松开打开热键时自动关闭快捷面板。",

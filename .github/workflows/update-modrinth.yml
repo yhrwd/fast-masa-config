@@ -30,7 +30,7 @@ jobs:
           project = "https://api.modrinth.com/v2/project/4Qx0KEY6"
           headers = {"Authorization": os.environ["MODRINTH_TOKEN"], "User-Agent": "yhrwd/fast-masa-config"}
           page = {
-              "description": "Press Right Shift to toggle MaLiLib settings, adjust sliders and share coordinates from one floating panel.",
+              "description": "Group your favorite MaLiLib settings in a floating panel. Toggle Easy Place, adjust schematic opacity and share coordinates while you play.",
               "body": Path("MODRINTH.md").read_text().strip(),
           }
           images = [

@@ -13,7 +13,7 @@ One codebase ships a separate jar per supported Minecraft version, currently 1.2
 ### Features
 
 - Automatically scans MaLiLib config screens and organizes entries by mod and config group.
-- Quick panel opens with `Right Shift` (rebindable); it never pauses the game and keeps movement keys working.
+- Quick panel opens with `Left Alt + F` (rebindable); it never pauses the game and keeps movement keys working.
 - Closes on key release, the inventory key, or `Esc`.
 - Floating group windows: drag, collapse, hide; positions and states are persisted.
 - On Minecraft 26.1.2 / 26.2 / 26.3, drag either window edge to resize configuration and quick-message windows; each group saves its width.
@@ -42,7 +42,7 @@ Exact Fabric API / MaLiLib / Mod Menu versions per target live in `versions/<tar
 
 ### Install & use
 
-Requires Fabric Loader, Fabric API, and MaLiLib; Mod Menu is optional. Hold `Right Shift` in game to open the quick panel, then use the full config screen to pick entries and arrange groups. Diagnostics:
+Requires Fabric Loader, Fabric API, and MaLiLib; Mod Menu is optional. Press `Left Alt + F` in game to open the quick panel, then use the full config screen to pick entries and arrange groups. Diagnostics:
 
 ```text
 /fastmasaconfig scan [csv] [fallback]
@@ -68,7 +68,7 @@ To stop maintaining a target (for example the whole 1.21.x line someday), delete
 
 ### License & attribution
 
-Licensed under `GPL-3.0-or-later`. Some floating-window visual behavior was adapted from public [Meteor Client](https://github.com/MeteorDevelopment/meteor-client) implementations; those files retain attribution and GPL-3.0 notices. Independent project, not affiliated with or endorsed by Meteor Client. See [LICENSE](LICENSE).
+Licensed under `GPL-3.0-or-later`. See [LICENSE](LICENSE) and the attribution notices in the source files.
 
 ---
 
@@ -88,7 +88,7 @@ Fast Masa Config 的设计初衷很直接：Minecraft 中便于使用的按键�
 
 #### 快捷面板
 
-- 默认按住 `Right Shift` 打开快捷面板；按键可在完整配置界面中重新绑定。
+- 默认按 `左 Alt + F` 打开快捷面板；按键可在完整配置界面中重新绑定。
 - 面板以悬浮分组窗口显示，不会暂停游戏，并尽量保持移动键输入同步。
 - 支持松开热键自动关闭，也支持按背包键或 `Esc` 关闭面板。
 - 可调整悬浮菜单背景透明度。
@@ -159,7 +159,7 @@ Fast Masa Config 的设计初衷很直接：Minecraft 中便于使用的按键�
 
 ### 使用
 
-默认按住 `Right Shift` 打开悬浮分组菜单。窗口不会暂停游戏；按住移动键后再打开菜单时，前进、后退、跳跃等按键会持续同步。
+默认按 `左 Alt + F` 打开悬浮分组菜单。窗口不会暂停游戏；按住移动键后再打开菜单时，前进、后退、跳跃等按键会持续同步。
 
 完整界面中有四个主要页签：
 
@@ -294,6 +294,4 @@ versions/<目标>/                        版本目标：gradle.properties、覆
 
 ### 许可证
 
-本项目使用 `GPL-3.0-or-later` 许可证。悬浮窗口的部分视觉行为参考了 [Meteor Client](https://github.com/MeteorDevelopment/meteor-client) 的公开实现，相关源码文件保留了来源和 GPL-3.0 许可证说明。
-
-Fast Masa Config 是独立项目，与 Meteor Client 及其开发团队没有官方隶属或背书关系。修改版发布时需要保留作者和许可证声明，并按 GPL 要求提供对应源码；本项目按原样提供，不包含任何担保。详见 [LICENSE](LICENSE)。
+本项目使用 `GPL-3.0-or-later` 许可证。修改版发布时需要保留作者和许可证声明，并按 GPL 要求提供对应源码。详见 [LICENSE](LICENSE) 和相关源码文件中的署名。

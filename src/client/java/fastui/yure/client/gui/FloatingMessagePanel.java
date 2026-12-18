@@ -9,10 +9,11 @@ import net.minecraft.client.gui.Font;
 
 import java.util.List;
 
+import static fastui.yure.client.gui.GroupWindowLayout.ROW_HEIGHT;
+import static fastui.yure.client.gui.GroupWindowLayout.ROW_PADDING;
+
 /** 快捷消息专用悬浮窗口。消息行仅负责发送，不参与配置项的控件逻辑。 */
 public final class FloatingMessagePanel {
-    private static final int ROW_HEIGHT = 15;
-    private static final int ROW_PADDING = 5;
     private static final int MIN_CONTENT_WIDTH = 96;
     private static final int MAX_CONTENT_WIDTH = 158;
     private static final int[] EMPTY_ROW_HEIGHTS = new int[0];
@@ -148,9 +149,9 @@ public final class FloatingMessagePanel {
             RenderUtils.drawRect(context, row.x(), y, row.width(), row.height(),
                     visuals.rowBackground(row.itemIndex(), FastMasaMenuPalette.ROW));
             if (message.id().equals(sentId) && HoloPanelVisuals.now() < sentUntil) {
-                HoloPanelVisuals.check(context, row.x() + 9, y + 7, FastMasaMenuPalette.accent());
+                HoloPanelVisuals.check(context, row.x() + ROW_PADDING + 4, y + ROW_HEIGHT / 2, FastMasaMenuPalette.accent());
             } else {
-                HoloPanelVisuals.messageIcon(context, row.x() + ROW_PADDING, y + 4, message.isCommand(),
+                HoloPanelVisuals.messageIcon(context, row.x() + ROW_PADDING, y + 3, message.isCommand(),
                         message.isCommand() ? FastMasaMenuPalette.accent() : FastMasaMenuPalette.MUTED);
             }
             context.drawString(this.font, this.renderedNames.get(row.itemIndex()),

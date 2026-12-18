@@ -825,10 +825,10 @@ public final class FastMasaConfigGui extends GuiBase implements IKeybindConfigGu
             float progress = switches.computeIfAbsent(config, ignored -> new HoloPanelVisuals.Transition())
                     .update(enabled, HoloPanelVisuals.now(), 100);
             boolean hovered = GuiHitTest.isInside(mouseX, mouseY, x, y, 64, BUTTON_HEIGHT);
-            RenderUtils.drawRect(context, x, y, 64, BUTTON_HEIGHT, hovered ? FullConfigPalette.NUMERIC_TRACK_HOVER : FullConfigPalette.BUTTON);
             HoloPanelVisuals.drawSwitch(context, x + 5, y + 5, progress, COLOR_ACCENT);
             String state = StringUtils.translate(enabled ? "fast-masa-config.gui.boolean.on" : "fast-masa-config.gui.boolean.off");
-            context.drawString(font, state.replaceAll("§.", ""), x + 28, y + 6, enabled ? COLOR_ACCENT : COLOR_MUTED, false);
+            int stateColor = enabled ? COLOR_ACCENT : COLOR_MUTED;
+            context.drawString(font, state.replaceAll("§.", ""), x + 28, y + 6, hovered ? COLOR_TEXT : stateColor, false);
             this.drawResetButton(context, config, x + 70, y, 54, mouseX, mouseY);
         } else if (config instanceof IConfigInteger integerConfig) {
             this.drawNumericControl(context, config, numericLayout(), y, mouseX, mouseY,

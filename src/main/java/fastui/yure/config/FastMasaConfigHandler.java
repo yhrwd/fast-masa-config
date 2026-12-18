@@ -21,7 +21,7 @@ import java.util.function.Predicate;
 
 public final class FastMasaConfigHandler implements IConfigHandler {
     private static final String CONFIG_FILE_NAME = FastMasaConfig.MOD_ID + ".json";
-    private static final int CONFIG_VERSION = 4;
+    private static final int CONFIG_VERSION = 5;
     private static final DateTimeFormatter BROKEN_TIMESTAMP = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss");
 
     /**
@@ -89,8 +89,27 @@ public final class FastMasaConfigHandler implements IConfigHandler {
         }
     }
 
+    // Older releases saved the default binding too. Preserve custom keys and advanced keybind settings.
+    static boolean usesLegacyDefaultHotkey(JsonObject root) {
+        JsonElement version = root.get("config_version");
+        if (version != null && (!version.isJsonPrimitive() || !version.getAsString().matches("[0-4]"))) {
+            return false;
+        }
+        JsonElement generic = root.get("Generic");
+        if (generic == null || !generic.isJsonObject()) return false;
+        JsonElement binding = generic.getAsJsonObject().get("openQuickConfig");
+        if (binding == null) return false;
+        if (binding.isJsonObject() && binding.getAsJsonObject().size() == 1) {
+            binding = binding.getAsJsonObject().get("keys");
+        }
+        return new JsonPrimitive("RIGHT_SHIFT").equals(binding);
+    }
+
     static boolean applyConfigRoot(JsonObject root) {
         ConfigUtils.readConfigBase(root, "Generic", FastMasaConfigs.Generic.PERSISTED_OPTIONS);
+        if (usesLegacyDefaultHotkey(root)) {
+            FastMasaConfigs.Generic.OPEN_QUICK_CONFIG.resetToDefault();
+        }
         ConfigUtils.readConfigBase(root, "Tools", FastMasaConfigs.Tools.OPTIONS);
 
         boolean shortcuts = loadShortcuts(root);
